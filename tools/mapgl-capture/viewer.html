@@ -1,0 +1,3718 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.2gis.com http://127.0.0.1:* http://localhost:* https://mapgl.2gis.com https://cdn.2gis.com https://cdnjs.cloudflare.com blob: data:; font-src 'self' https://cdnjs.cloudflare.com data:;">
+    <title>2GIS Viewer</title>
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family:
+          Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --brand-green: #19aa1e;
+        --brand-green-dark: #128a18;
+        --brand-green-darker: #0d6311;
+        --brand-yellow: #ffb919;
+        --brand-blue: #0073fa;
+        --bg-app: #2d3436;
+        --bg-panel: #343c45;
+        --bg-elevated: #3d454d;
+        --bg-inset: #262d34;
+        --border-subtle: rgba(255, 255, 255, 0.1);
+        --text-primary: #ffffff;
+        --text-muted: #a4abb4;
+        --field-bg-default: #3d454d;
+        --field-bg-hover: #545d68;
+        --field-text: #ffffff;
+        --field-placeholder: rgba(255, 255, 255, 0.45);
+        --btn-text: #ffffff;
+        --btn-secondary-bg: #2a3138;
+        --btn-secondary-hover: #4a5563;
+        --btn-secondary-border: rgba(255, 255, 255, 0.12);
+        background: var(--bg-app);
+        color: var(--text-primary);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overflow-anchor: none;
+      }
+
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 100vh;
+        overflow: hidden;
+        overflow-anchor: none;
+        color: var(--text-primary);
+      }
+
+      .shell {
+        display: flex;
+        flex-direction: row;
+        align-items: stretch;
+        width: 100%;
+        min-width: 0;
+        height: 100vh;
+        height: 100dvh;
+        min-height: 0;
+        max-height: 100vh;
+        max-height: 100dvh;
+        overflow: hidden;
+        overflow-anchor: none;
+      }
+
+      .panel {
+        order: 0;
+        flex: 0 1 380px;
+        width: 380px;
+        max-width: 380px;
+        min-width: 260px;
+        height: auto;
+        align-self: stretch;
+        max-height: none;
+        padding: 22px 20px;
+        border-right: 1px solid var(--border-subtle);
+        background: var(--bg-panel);
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        min-height: 0;
+        min-width: 0;
+        overscroll-behavior: contain;
+        overflow-anchor: none;
+      }
+
+      .map-stage {
+        order: 1;
+        position: relative;
+        flex: 1 1 0;
+        width: auto;
+        min-width: 0;
+        min-height: 0;
+        height: auto;
+        align-self: stretch;
+        background: #20282a;
+        overflow: hidden;
+      }
+
+      .map-surface {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      /* PNG tiles sit under MapGL so immersive / 3D map content stays visible by default. */
+      .map-stage.raster-underlay-replaces-map.has-raster-underlay .map-surface {
+        opacity: 0;
+      }
+
+      #underlay-canvas,
+      #decoded-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        /* Stable compositing with the WebGL map surface (reduces 1-frame tear / shimmer). */
+        transform: translateZ(0);
+        backface-visibility: hidden;
+      }
+
+      #underlay-canvas {
+        z-index: 1;
+      }
+
+      #decoded-canvas {
+        z-index: 3;
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 18px;
+        padding-bottom: 16px;
+        border-bottom: 1px solid var(--border-subtle);
+      }
+
+      .header__logo {
+        display: block;
+        height: 40px;
+        width: auto;
+        flex-shrink: 0;
+      }
+
+      .header__titles {
+        min-width: 0;
+      }
+
+      .header__product {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 700;
+        color: var(--text-primary);
+        line-height: 1.15;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+
+      .header-subtitle {
+        font-size: 12px;
+        color: var(--text-muted);
+        margin-top: 4px;
+        letter-spacing: 0.02em;
+      }
+
+      .panel label {
+        display: block;
+        margin: 16px 0 8px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text-muted);
+      }
+
+      .panel label:first-of-type {
+        margin-top: 0;
+      }
+
+      .panel input[type="text"],
+      .panel input:not([type]),
+      .panel select {
+        width: 100%;
+        height: 40px;
+        border: none;
+        border-radius: 9999px;
+        padding: 0 18px;
+        font: inherit;
+        font-size: 14px;
+        background: var(--field-bg-default);
+        color: var(--field-text);
+        transition: background-color 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      .panel select {
+        cursor: pointer;
+        appearance: none;
+        background-image: linear-gradient(45deg, transparent 50%, #a4abb4 50%),
+          linear-gradient(135deg, #a4abb4 50%, transparent 50%);
+        background-position:
+          calc(100% - 18px) calc(50% - 3px),
+          calc(100% - 13px) calc(50% - 3px);
+        background-size:
+          5px 5px,
+          5px 5px;
+        background-repeat: no-repeat;
+      }
+
+      .panel input::placeholder {
+        color: var(--field-placeholder);
+      }
+
+      .panel input:hover:not(:disabled):not(:focus),
+      .panel select:hover:not(:disabled):not(:focus) {
+        background-color: var(--field-bg-hover);
+      }
+
+      .panel input:focus,
+      .panel select:focus {
+        outline: none;
+        background: var(--field-bg-hover);
+        box-shadow: 0 0 0 2px rgba(0, 115, 250, 0.35);
+      }
+
+      .source-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 14px;
+      }
+
+      .source-actions button.is-active {
+        border-color: rgba(21, 199, 33, 0.75);
+        color: #ffffff;
+        box-shadow: inset 0 0 0 1px rgba(21, 199, 33, 0.28);
+      }
+
+      .path-field {
+        user-select: none;
+      }
+
+      .path-field--pickable {
+        cursor: pointer;
+      }
+
+      .path-field--pickable:hover {
+        background-color: var(--field-bg-hover);
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      button {
+        height: 40px;
+        padding: 0 18px;
+        border: none;
+        border-radius: 9999px;
+        font: inherit;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+        transition:
+          background-color 0.18s ease,
+          color 0.18s ease,
+          border-color 0.18s ease;
+      }
+
+      button.primary {
+        background: var(--brand-green);
+        color: var(--btn-text);
+      }
+
+      button.primary:hover:not(:disabled) {
+        background: var(--brand-green-dark);
+      }
+
+      button.primary:active:not(:disabled) {
+        background: var(--brand-green-darker);
+      }
+
+      button.secondary {
+        background: var(--btn-secondary-bg);
+        color: var(--btn-text);
+        border: 1px solid var(--btn-secondary-border);
+      }
+
+      button.secondary:hover:not(:disabled) {
+        background: var(--btn-secondary-hover);
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+      }
+
+      .actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      .actions button {
+        margin: 0;
+        width: 100%;
+      }
+
+      .checks {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5px 18px;
+        margin-top: 12px;
+        align-items: center;
+      }
+
+      .exact-tools {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px;
+        align-items: end;
+        margin-top: 12px;
+      }
+
+      .exact-tools button {
+        background: var(--btn-secondary-bg);
+        color: var(--text-primary);
+        border: 1px solid var(--btn-secondary-border);
+      }
+
+      .exact-tools label {
+        grid-column: 1 / -1;
+        margin-top: 0;
+      }
+
+      .panel .check {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 3px;
+        min-height: 18px;
+        margin-top: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--layer-color, var(--text-primary));
+        font-size: 16px;
+        font-weight: 500;
+        line-height: 16px;
+        cursor: pointer;
+        user-select: none;
+        opacity: 1;
+        transition: color 0.15s ease;
+      }
+
+      .panel .check input {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+        margin: -1px;
+        clip: rect(0 0 0 0);
+      }
+
+      .panel .check::before {
+        content: "";
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        flex: 0 0 16px;
+        border: 2px solid rgba(166, 178, 190, 0.55);
+        background: transparent;
+        color: #263238;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 800;
+        line-height: 1;
+        box-sizing: border-box;
+      }
+
+      .panel .check::after {
+        content: none;
+      }
+
+      .panel .check:hover {
+        color: color-mix(in srgb, var(--layer-color, var(--text-primary)) 82%, #ffffff);
+      }
+
+      .panel .check:has(input:checked) {
+        opacity: 1;
+        color: var(--layer-color, var(--text-primary));
+      }
+
+      .panel .check:has(input:checked)::before {
+        content: "✓";
+        border-color: var(--brand-green);
+        background: var(--brand-green);
+      }
+
+      .panel .check:has(input:checked)::before {
+        content: "\2713";
+      }
+
+      .panel .check:not(:has(input:checked)) {
+        opacity: 1;
+        color: color-mix(in srgb, var(--layer-color, var(--text-primary)) 48%, #6f7b86);
+      }
+
+      .panel .check:not(:has(input:checked))::before {
+        border-color: rgba(137, 150, 162, 0.68);
+        background: transparent;
+      }
+
+      .viewer-marker {
+        position: relative;
+        display: block;
+        cursor: pointer;
+        pointer-events: auto;
+        border: 2px solid #fff;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.35);
+      }
+
+      .viewer-marker--ald {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #2563eb;
+        opacity: 0.5;
+      }
+
+      .viewer-marker--tree,
+      .viewer-marker--bush,
+      .viewer-marker--modelInstances,
+      .viewer-marker--point,
+      .viewer-marker--exact {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        opacity: 0.9;
+      }
+
+      .viewer-marker--tree {
+        background: #dc2626;
+      }
+
+      .viewer-marker--bush {
+        background: #2563eb;
+      }
+
+      .viewer-marker--point {
+        background: #7c3aed;
+      }
+
+      .viewer-marker--modelInstances {
+        width: 12px;
+        height: 12px;
+        border-radius: 3px;
+        background: #14b8a6;
+      }
+
+      .viewer-line-warning {
+        color: var(--brand-yellow);
+      }
+
+      .notice {
+        margin-top: 12px;
+        color: var(--text-muted);
+        font-size: 13px;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+      }
+
+      .decode-progress {
+        display: none;
+        margin-top: 12px;
+        padding: 12px;
+        border: 1px solid var(--border-subtle);
+        border-radius: 8px;
+        background: var(--bg-inset);
+      }
+
+      .decode-progress.is-active {
+        display: block;
+      }
+
+      .decode-progress__top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        color: var(--text-primary);
+        font-size: 13px;
+      }
+
+      .decode-progress__percent {
+        color: var(--brand-green);
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .decode-progress__bar {
+        width: 100%;
+        height: 8px;
+        margin-top: 10px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        overflow: hidden;
+      }
+
+      .decode-progress__fill {
+        width: 0%;
+        height: 100%;
+        border-radius: inherit;
+        background: linear-gradient(90deg, var(--brand-green), #f59e0b);
+        transition: width 0.25s ease;
+      }
+
+      .decode-progress__steps {
+        display: grid;
+        gap: 4px;
+        margin-top: 10px;
+        color: var(--text-muted);
+        font-size: 12px;
+        line-height: 1.35;
+      }
+
+      .decode-progress__step {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+
+      .decode-progress__dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        flex: 0 0 auto;
+      }
+
+      .decode-progress__step.is-active {
+        color: var(--text-primary);
+      }
+
+      .decode-progress__step.is-active .decode-progress__dot {
+        border-color: var(--brand-green);
+        background: var(--brand-green);
+      }
+
+      .decode-progress__step.is-done .decode-progress__dot {
+        border-color: var(--brand-green);
+        background: rgba(25, 170, 30, 0.6);
+      }
+
+      .feature-list {
+        margin-top: 10px;
+        height: 170px;
+        overflow: auto;
+        border: 1px solid var(--border-subtle);
+        border-radius: 10px;
+        background: var(--bg-inset);
+        color: #dbeafe;
+        padding: 10px;
+        font: 12px/1.45 Consolas, "Liberation Mono", monospace;
+        overflow-wrap: anywhere;
+      }
+
+      @media (max-width: 840px) {
+        body:not(.has-electron-chrome) {
+          height: auto;
+          overflow: auto;
+        }
+
+        body:not(.has-electron-chrome) .shell {
+          display: flex;
+          flex-direction: column;
+          min-height: 100vh;
+          height: auto;
+        }
+
+        body:not(.has-electron-chrome) .panel {
+          order: 2;
+          border-right: 0;
+          border-top: 1px solid var(--border-subtle);
+        }
+
+        body:not(.has-electron-chrome) .map-stage {
+          order: 1;
+          height: 68vh;
+          min-height: 68vh;
+        }
+
+        /* Electron + titlebar: keep side-by-side flex; never stacked 68vh map. */
+        body.has-electron-chrome .shell {
+          display: flex;
+          flex-direction: row;
+          align-items: stretch;
+          height: 0 !important;
+          flex: 1 1 0 !important;
+          min-height: 0 !important;
+          max-height: none !important;
+        }
+
+        body.has-electron-chrome .panel {
+          order: 0;
+          flex: 0 0 auto;
+          width: min(360px, 42vw);
+          min-width: 260px;
+          max-width: 380px;
+          border-right: 1px solid var(--border-subtle);
+          border-top: none;
+        }
+
+        body.has-electron-chrome .map-stage {
+          order: 1;
+          flex: 1 1 0;
+          min-width: 0;
+          height: auto;
+          min-height: 0;
+        }
+      }
+
+      #electron-chrome[hidden] {
+        display: none !important;
+      }
+
+      #electron-chrome {
+        flex-shrink: 0;
+        user-select: none;
+      }
+
+      body.has-electron-chrome {
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        height: 100vh;
+        height: 100dvh;
+        max-height: 100vh;
+        max-height: 100dvh;
+        overflow: hidden;
+        overflow-anchor: none;
+      }
+
+      body.has-electron-chrome .shell {
+        /* Fill space below custom chrome: height 0 + flex-grow avoids 100vh + titlebar overflow & reflow jumps */
+        flex: 1 1 0;
+        min-height: 0 !important;
+        height: 0 !important;
+        max-height: none !important;
+        overflow: hidden;
+      }
+
+      .electron-chrome__titlebar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 32px;
+        padding: 0 8px 0 10px;
+        background: #1e2228;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.35);
+        -webkit-app-region: drag;
+      }
+
+      .electron-chrome__title-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        -webkit-app-region: drag;
+      }
+
+      .electron-chrome__icon {
+        display: block;
+        width: 18px;
+        height: 18px;
+        object-fit: contain;
+        flex-shrink: 0;
+        -webkit-app-region: drag;
+      }
+
+      .electron-chrome__title-text {
+        font-size: 12px;
+        font-weight: 500;
+        color: #c8cdd5;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        -webkit-app-region: drag;
+      }
+
+      .electron-chrome__controls {
+        display: flex;
+        align-items: stretch;
+        flex-shrink: 0;
+        -webkit-app-region: no-drag;
+      }
+
+      .electron-chrome__win-btn {
+        width: 46px;
+        border: none;
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        color: #c8cdd5;
+        font-size: 11px;
+        line-height: 32px;
+        cursor: pointer;
+        border-radius: 0;
+        height: 32px;
+        transition: background 0.12s ease, color 0.12s ease;
+      }
+
+      .electron-chrome__win-btn:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+      }
+
+      .electron-chrome__win-btn--close:hover {
+        background: #e81123;
+        color: #fff;
+      }
+
+      .electron-chrome__menubar {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        height: 28px;
+        padding: 0 6px;
+        background: #2d3436;
+        border-bottom: 1px solid rgba(0, 0, 0, 0.25);
+        -webkit-app-region: no-drag;
+      }
+
+      .electron-chrome__menu-item {
+        border: none;
+        margin: 0;
+        padding: 4px 10px;
+        background: transparent;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        color: #d3d8de;
+        cursor: pointer;
+        border-radius: 2px;
+        height: auto;
+        min-height: 0;
+        transition: color 0.12s ease, background 0.12s ease;
+      }
+
+      .electron-chrome__menu-item:hover {
+        color: #ffffff;
+        background: rgba(255, 255, 255, 0.06);
+      }
+
+      .electron-chrome__menu-item--accent {
+        color: #ffb919;
+        box-shadow: inset 0 -2px 0 0 #ffb919;
+      }
+
+      .electron-chrome__menu-item--accent:hover {
+        color: #ffd454;
+        background: rgba(255, 185, 25, 0.08);
+      }
+    </style>
+    <script>
+      window.__mapglScriptLoadFailed = false;
+    </script>
+    <script
+      src="./map-style-state.js"
+    ></script>
+    <script
+      src="https://mapgl.2gis.com/api/js/v1"
+      onerror="window.__mapglScriptLoadFailed = true"
+    ></script>
+  </head>
+  <body>
+    <div id="electron-chrome" hidden>
+      <div class="electron-chrome__titlebar">
+        <div class="electron-chrome__title-left">
+          <img
+            class="electron-chrome__icon"
+            src="../../assets/logo.svg"
+            width="18"
+            height="18"
+            alt=""
+            decoding="async"
+          />
+          <span class="electron-chrome__title-text" id="electron-chrome-title">2GIS Viewer</span>
+        </div>
+        <div class="electron-chrome__controls">
+          <button type="button" class="electron-chrome__win-btn" data-win="minimize" title="Minimize" aria-label="Minimize">
+            &#8212;
+          </button>
+          <button type="button" class="electron-chrome__win-btn" data-win="maximize" title="Maximize" aria-label="Maximize">
+            &#9633;
+          </button>
+          <button
+            type="button"
+            class="electron-chrome__win-btn electron-chrome__win-btn--close"
+            data-win="close"
+            title="Close"
+            aria-label="Close"
+          >
+            &#10005;
+          </button>
+        </div>
+      </div>
+      <nav class="electron-chrome__menubar" aria-label="Menu">
+        <button type="button" class="electron-chrome__menu-item" data-menu="File">File</button>
+        <button type="button" class="electron-chrome__menu-item" data-menu="Window">Window</button>
+        <button type="button" class="electron-chrome__menu-item" data-menu="Help">Help</button>
+        <button type="button" class="electron-chrome__menu-item" data-menu="Edit">Edit</button>
+        <button type="button" class="electron-chrome__menu-item" data-menu="View">View</button>
+      </nav>
+    </div>
+    <main class="shell">
+      <aside class="panel">
+        <div class="header">
+          <img
+            class="header__logo"
+            src="../../assets/logo.svg"
+            height="40"
+            width="123"
+            alt="2ГИС"
+            decoding="async"
+          />
+          <div class="header__titles">
+            <h1 class="header__product">2ГИС Viewer</h1>
+            <p class="header-subtitle">MapGL · decoded · 2GIS</p>
+          </div>
+        </div>
+
+        <label for="api-key">MapGL API key</label>
+        <input id="api-key" type="text" autocomplete="off" spellcheck="false" placeholder="Paste key for map background" />
+
+        <label for="coords">Center (lat, lng)</label>
+        <input id="coords" type="text" value="55.16923, 61.392198" />
+
+        <label for="map-season">Season (map look)</label>
+        <select id="map-season" autocomplete="off">
+          <option value="auto">Auto — immersive preset</option>
+          <option value="spring">Spring (immersive)</option>
+          <option value="summer">Summer (immersive)</option>
+          <option value="autumn">Autumn (normal)</option>
+          <option value="winter">Winter (light)</option>
+        </select>
+        <p class="notice" style="margin-top: 6px; font-size: 12px; line-height: 1.35">
+          Season switches graphics richness (immersive vs light). Snow trees follow region/tiles, not a seasonal
+          <code>dt</code> flag — MapGL uses <code>dt=static,immersive_roads</code> only when immersive roads are on.
+          Use <code>?debugDt=1</code> or <code>localStorage.mapglDebugDt=1</code> to log VT URLs with <code>dt</code>.
+        </p>
+
+        <label class="check" style="margin-top: 10px">
+          <input id="terrain-enabled" type="checkbox" autocomplete="off" />
+          3D terrain
+        </label>
+
+        <div class="source-actions">
+          <button type="button" id="select-capture-json" class="secondary">
+            Capture JSON
+          </button>
+          <button type="button" id="select-decoded-folder" class="secondary">
+            Decoded folder
+          </button>
+        </div>
+
+        <label for="decode-json-path">Capture file (JSON)</label>
+        <div class="row" style="margin-top: 0; grid-template-columns: 1fr auto">
+          <input
+            id="decode-json-path"
+            class="path-field"
+            type="text"
+            readonly
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="./captures/mapgl-captures-….json"
+            title="Click to choose file (desktop)"
+          />
+          <button type="button" id="clear-json-path" class="secondary" title="Clear JSON selection" aria-label="Clear">
+            ✕
+          </button>
+        </div>
+
+        <label for="decoded-folder-path">Decoded folder</label>
+        <input
+          id="decoded-folder-path"
+          class="path-field"
+          type="text"
+          readonly
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="./decoded/…"
+          title="Click to choose folder (desktop)"
+        />
+
+        <div class="row">
+          <button id="init" class="primary" type="button">Load Viewer</button>
+          <button id="back-capture" class="secondary" type="button">Open Capture</button>
+        </div>
+
+        <section id="decode-progress" class="decode-progress" aria-live="polite">
+          <div class="decode-progress__top">
+            <span id="decode-progress-label">Preparing decode pipeline</span>
+            <span id="decode-progress-percent" class="decode-progress__percent">0%</span>
+          </div>
+          <div class="decode-progress__bar" aria-hidden="true">
+            <div id="decode-progress-fill" class="decode-progress__fill"></div>
+          </div>
+          <div id="decode-progress-steps" class="decode-progress__steps"></div>
+        </section>
+
+        <div class="row">
+          <button
+            type="button"
+            id="hard-reset-cache"
+            class="secondary"
+            title="HTTP cache, Service Worker, Cache Storage, shader cache. localStorage is kept. Page reloads."
+          >
+            Hard reset cache
+          </button>
+        </div>
+
+        <div class="row">
+          <button id="select-all-layers" class="secondary" type="button">Select all</button>
+          <button id="clear-all-layers" class="secondary" type="button">Clear all</button>
+        </div>
+
+        <div class="row" style="grid-template-columns: 1fr; margin-top: 8px">
+          <label class="check" style="margin-top: 0">
+            <input id="raster-underlay-replaces-map" type="checkbox" />
+            PNG underlay only (hide MapGL)
+          </label>
+        </div>
+
+        <section class="checks">
+          <label class="check" style="--layer-color:#a855f7"><input id="rail" type="checkbox" />Tram/Rail Lines</label>
+          <label class="check" style="--layer-color:#6ee85d"><input id="flowerbedArea" type="checkbox" />Lawns/Green</label>
+          <label class="check" style="--layer-color:#2fb96d"><input id="road" type="checkbox" />Roads Lines</label>
+          <label class="check" style="--layer-color:#15803d"><input id="forestArea" type="checkbox" />Forest</label>
+          <label class="check" style="--layer-color:#38bdf8"><input id="roadOutline" type="checkbox" />Road edges</label>
+          <label class="check" style="--layer-color:#f59e0b"><input id="trafficLines" type="checkbox" />Traffic lines</label>
+          <label class="check" style="--layer-color:#22d3ee"><input id="walkway" type="checkbox" />Ped Paths</label>
+          <label class="check" style="--layer-color:#0ea5e9"><input id="waterArea" type="checkbox" />Water</label>
+          <label class="check" style="--layer-color:#8b949e"><input id="roadShape" type="checkbox" />Roads</label>
+          <label class="check" style="--layer-color:#94a3b8"><input id="bridgeArea" type="checkbox" />Bridges</label>
+          <label class="check" style="--layer-color:#ff7a00"><input id="roadMarksFinal" type="checkbox" />Road Marks</label>
+          <label class="check" style="--layer-color:#ff5252"><input id="streetFurniture" type="checkbox" />Objects</label>
+          <label class="check" style="--layer-color:#ffd400"><input id="building" type="checkbox" />Buildings</label>
+          <label class="check" style="--layer-color:#c084fc"><input id="kioskArea" type="checkbox" />Kiosks</label>
+          <label class="check" style="--layer-color:#7c3aed"><input id="underpassArea" type="checkbox" />Underpasses</label>
+          <label class="check" style="--layer-color:#facc15"><input id="pedestrianOverpass" type="checkbox" />Ped over</label>
+          <label class="check" style="--layer-color:#7c3aed"><input id="pedestrianUnderpass" type="checkbox" />Ped under</label>
+          <label class="check" style="--layer-color:#cbd5e1"><input id="walkwaySurface" type="checkbox" />Path fill</label>
+          <label class="check" style="--layer-color:#d8d2bd"><input id="tileArea" type="checkbox" />Tile / plaza</label>
+          <label class="check" style="--layer-color:#22d3ee"><input id="pedestrianArea" type="checkbox" />Ped areas</label>
+          <label class="check" style="--layer-color:#2563eb"><input id="ald" type="checkbox" />ALD POI</label>
+          <label class="check" style="--layer-color:#0f766e"><input id="immersiveRoad" type="checkbox" />Imm. roads</label>
+          <label class="check" style="--layer-color:#bef264"><input id="greenRoadbedArea" type="checkbox" />Green flat</label>
+          <label class="check" style="--layer-color:#ffffff"><input id="immersivePedestrianArea" type="checkbox" />Imm. peds</label>
+          <label class="check" style="--layer-color:#84cc16"><input id="immersiveAreaOther" type="checkbox" />Imm. other</label>
+          <label class="check" style="--layer-color:#7dd3fc"><input id="shoreArea" type="checkbox" />Shore</label>
+          <label class="check" style="--layer-color:#ca8a04"><input id="looseBuildingArea" type="checkbox" />Loose bldg</label>
+          <label class="check" style="--layer-color:#22c55e"><input id="sportArea" type="checkbox" />Sport</label>
+          <label class="check" style="--layer-color:#ffffff"><input id="rawAll" type="checkbox" />Raw ROFL all</label>
+          <label class="check" style="--layer-color:#a3e635"><input id="area" type="checkbox" />Generic areas</label>
+          <label class="check" style="--layer-color:#7c3aed"><input id="point" type="checkbox" />Generic points</label>
+          <label class="check" style="--layer-color:#64748b"><input id="other" type="checkbox" />Generic lines</label>
+          <label class="check" style="--layer-color:#dc2626"><input id="tree" type="checkbox" />Trees</label>
+          <label class="check" style="--layer-color:#2563eb"><input id="bush" type="checkbox" />Shrubs</label>
+          <label class="check" style="--layer-color:#facc15"><input id="lightingPoint" type="checkbox" />Lights</label>
+          <label class="check" style="--layer-color:#ef4444"><input id="trafficControlPoint" type="checkbox" />Traffic</label>
+          <label class="check" style="--layer-color:#60a5fa"><input id="parkingPoint" type="checkbox" />Parking pts</label>
+          <label class="check" style="--layer-color:#2563eb"><input id="transportStopPoint" type="checkbox" />Stops</label>
+          <label class="check" style="--layer-color:#7c3aed"><input id="poiPoint" type="checkbox" />POI</label>
+          <label class="check" style="--layer-color:#38bdf8"><input id="fountainPoint" type="checkbox" />Fountains</label>
+          <label class="check" style="--layer-color:#fb923c"><input id="monumentPoint" type="checkbox" />Monuments</label>
+          <label class="check" style="--layer-color:#22c55e"><input id="recreationPoint" type="checkbox" />Play / sport</label>
+          <label class="check" style="--layer-color:#f97316"><input id="sightPoint" type="checkbox" />Other sights</label>
+          <label class="check" style="--layer-color:#a855f7"><input id="modelPoint" type="checkbox" />3D points</label>
+          <label class="check" style="--layer-color:#14b8a6"><input id="modelInstances" type="checkbox" />2GIS models</label>
+        </section>
+
+        <section class="exact-tools">
+          <label for="sublayer">Inspect exact db_sublayer</label>
+          <select id="sublayer">
+            <option value="">Choose exact layer...</option>
+          </select>
+          <button id="clear-sublayer" type="button" class="secondary">Clear exact layer</button>
+        </section>
+
+        <p id="notice" class="notice">Load the viewer to inspect decoded layers.</p>
+        <p class="notice">
+          ROFL layers now use downloaded 2GIS metatile dictionaries for db_sublayer and
+          db_geometry_type.
+        </p>
+        <pre id="features" class="feature-list"></pre>
+      </aside>
+      <section id="map-stage" class="map-stage">
+        <div id="map" class="map-surface"></div>
+        <canvas id="underlay-canvas"></canvas>
+        <canvas id="decoded-canvas"></canvas>
+      </section>
+    </main>
+
+    <script>
+      const FALLBACK_DECODED_DIR = "./decoded/mapgl-captures-2026-05-06T09-37-32-934Z";
+      const LS_CAPTURE_JSON = "viewer_capture_json";
+      const LS_DECODED_FOLDER = "viewer_decoded_folder";
+      const LS_SOURCE_MODE = "viewer_source_mode";
+      const LS_RASTER_REPLACES_MAP = "viewer_raster_replaces_map";
+      const LS_VIEWER_MAP_STYLE = "viewer_map_style_state";
+
+      function readViewerMapStylePreference() {
+        const defaults = { mapSeason: "auto", terrainEnabled: false };
+        try {
+          const parsed = JSON.parse(localStorage.getItem(LS_VIEWER_MAP_STYLE) || "null");
+          return parsed && typeof parsed === "object" ? { ...defaults, ...parsed } : defaults;
+        } catch (_) {
+          return defaults;
+        }
+      }
+
+      function writeViewerMapStyleToUi(state) {
+        if (ui.mapSeason && state.mapSeason) ui.mapSeason.value = state.mapSeason;
+        if (ui.terrainEnabled) ui.terrainEnabled.checked = Boolean(state.terrainEnabled);
+      }
+
+      function readViewerMapStyleFromUi() {
+        return {
+          mapSeason: ui.mapSeason?.value || "auto",
+          terrainEnabled: Boolean(ui.terrainEnabled?.checked),
+        };
+      }
+
+      function applyViewerMapStyleToMap() {
+        if (!map || typeof map.patchStyleState !== "function") return;
+        const prefs = readViewerMapStyleFromUi();
+        localStorage.setItem(LS_VIEWER_MAP_STYLE, JSON.stringify(prefs));
+        const helpers = window.MapStyleStateHelpers;
+        const styleForDt = {
+          immersiveRoadsOn: true,
+          graphicsPreset: "immersive",
+          trafficOn: false,
+          parkingOn: false,
+          floorStackOn: false,
+          terrainEnabled: prefs.terrainEnabled,
+          mapSeason: prefs.mapSeason,
+        };
+        const patch = helpers
+          ? helpers.toPatchStyleState(styleForDt)
+          : {
+              immersiveRoadsOn: true,
+              graphicsPreset: "immersive",
+              trafficOn: false,
+              parkingOn: false,
+              floorStackOn: false,
+              terrainEnabled: prefs.terrainEnabled,
+            };
+        map.patchStyleState(patch);
+        if (helpers && typeof helpers.applyDefaultSourceDataType === "function") {
+          helpers.applyDefaultSourceDataType(map, styleForDt);
+        }
+      }
+
+      let captureJsonPath = "";
+      let sourceMode = "decoded";
+      /** Base URL for fetch() — relative `./decoded/…/` or `file:///…/` */
+      let decodedBaseUrl = "";
+
+      function toFetchBaseUrl(base) {
+        if (base == null || base === "") return "./";
+        const s = String(base).trim();
+        if (!s) return "./";
+        if (s.startsWith("file:")) return s.endsWith("/") ? s : `${s}/`;
+        return s.replace(/\/?$/, "/");
+      }
+
+      function makeFiles(base) {
+        const root = toFetchBaseUrl(base);
+        function joinFile(filename) {
+          try {
+            return new URL(filename, root).href;
+          } catch {
+            return root + filename;
+          }
+        }
+        return {
+          ald: joinFile("ald-combined.geojson"),
+          road: joinFile("rofl-road.geojson"),
+          roadOutline: joinFile("rofl-roadOutline.geojson"),
+          trafficLines: joinFile("traffic-lane-centerlines.geojson"),
+          rail: joinFile("rofl-rail.geojson"),
+          walkway: joinFile("rofl-walkway.geojson"),
+          walkwaySurface: joinFile("rofl-walkway-surface.geojson"),
+          tileArea: joinFile("rofl-tileArea.geojson"),
+          pedestrianArea: joinFile("rofl-pedestrianArea.geojson"),
+          roadShape: joinFile("rofl-roadShape.geojson"),
+          immersiveRoad: joinFile("rofl-immersiveRoad.geojson"),
+          immersiveLine: joinFile("rofl-immersiveLine.geojson"),
+          immersiveArea: joinFile("rofl-immersiveArea.geojson"),
+          immersivePedestrianArea: joinFile("rofl-immersivePedestrianArea.geojson"),
+          immersiveAreaOther: joinFile("rofl-immersiveAreaOther.geojson"),
+          roadMarksFinal: joinFile("rofl-roadMarksFinal.geojson"),
+          roadOverpassBaseArea: joinFile("rofl-roadOverpassBaseArea.geojson"),
+          roadUnderpassBaseArea: joinFile("rofl-roadUnderpassBaseArea.geojson"),
+          pedOverpassBaseArea: joinFile("rofl-pedOverpassBaseArea.geojson"),
+          pedUnderpassBaseArea: joinFile("rofl-pedUnderpassBaseArea.geojson"),
+          pedestrianOverpass: joinFile("rofl-pedestrianOverpass.geojson"),
+          pedestrianUnderpass: joinFile("rofl-pedestrianUnderpass.geojson"),
+          underpassArea: joinFile("rofl-underpassArea.geojson"),
+          building: joinFile("rofl-building.geojson"),
+          flowerbedArea: joinFile("rofl-flowerbedArea.geojson"),
+          forestArea: joinFile("rofl-forestArea.geojson"),
+          greenRoadbedArea: joinFile("rofl-greenRoadbedArea.geojson"),
+          waterArea: joinFile("rofl-waterArea.geojson"),
+          shoreArea: joinFile("rofl-shoreArea.geojson"),
+          looseBuildingArea: joinFile("rofl-looseBuildingArea.geojson"),
+          sportArea: joinFile("rofl-sportArea.geojson"),
+          miscArea: joinFile("rofl-miscArea.geojson"),
+          bridgeArea: joinFile("rofl-bridgeArea.geojson"),
+          kioskArea: joinFile("rofl-kioskArea.geojson"),
+          area: joinFile("rofl-area.geojson"),
+          tree: joinFile("rofl-tree.geojson"),
+          bush: joinFile("rofl-bush.geojson"),
+          streetFurniture: joinFile("rofl-streetFurniture.geojson"),
+          lightingPoint: joinFile("rofl-lightingPoint.geojson"),
+          trafficControlPoint: joinFile("rofl-trafficControlPoint.geojson"),
+          parkingPoint: joinFile("rofl-parkingPoint.geojson"),
+          transportStopPoint: joinFile("rofl-transportStopPoint.geojson"),
+          poiPoint: joinFile("rofl-poiPoint.geojson"),
+          sightPoint: joinFile("rofl-sightPoint.geojson"),
+          fountainPoint: joinFile("rofl-fountainPoint.geojson"),
+          monumentPoint: joinFile("rofl-monumentPoint.geojson"),
+          recreationPoint: joinFile("rofl-recreationPoint.geojson"),
+          modelPoint: joinFile("rofl-modelPoint.geojson"),
+          modelInstances: joinFile("2gis-model-instances.geojson"),
+          modelAssets: joinFile("2gis-model-assets.json"),
+          roadMarkingPoint: joinFile("rofl-roadMarkingPoint.geojson"),
+          rawAll: joinFile("rofl-stream-decoded.geojson"),
+          all: joinFile("rofl-stream-decoded.geojson"),
+          point: joinFile("rofl-point.geojson"),
+          other: joinFile("rofl-other.geojson"),
+          sublayerSummary: joinFile("rofl-sublayer-summary.json"),
+          rasterManifest: joinFile("raster-underlay/manifest.json"),
+          rasterReference: joinFile("raster-reference.json"),
+        };
+      }
+
+      let FILES = makeFiles(FALLBACK_DECODED_DIR);
+      decodedBaseUrl = toFetchBaseUrl(FALLBACK_DECODED_DIR);
+
+      const ui = {
+        key: document.getElementById("api-key"),
+        coords: document.getElementById("coords"),
+        decodeJsonPath: document.getElementById("decode-json-path"),
+        decodedFolderPath: document.getElementById("decoded-folder-path"),
+        selectCaptureJson: document.getElementById("select-capture-json"),
+        selectDecodedFolder: document.getElementById("select-decoded-folder"),
+        init: document.getElementById("init"),
+        decodeProgress: document.getElementById("decode-progress"),
+        decodeProgressLabel: document.getElementById("decode-progress-label"),
+        decodeProgressPercent: document.getElementById("decode-progress-percent"),
+        decodeProgressFill: document.getElementById("decode-progress-fill"),
+        decodeProgressSteps: document.getElementById("decode-progress-steps"),
+        backCapture: document.getElementById("back-capture"),
+        hardResetCache: document.getElementById("hard-reset-cache"),
+        checks: {
+          ald: document.getElementById("ald"),
+          road: document.getElementById("road"),
+          roadOutline: document.getElementById("roadOutline"),
+          trafficLines: document.getElementById("trafficLines"),
+          rail: document.getElementById("rail"),
+          walkway: document.getElementById("walkway"),
+          walkwaySurface: document.getElementById("walkwaySurface"),
+          tileArea: document.getElementById("tileArea"),
+          pedestrianArea: document.getElementById("pedestrianArea"),
+          immersiveRoad: document.getElementById("immersiveRoad"),
+          roadShape: document.getElementById("roadShape"),
+          immersivePedestrianArea: document.getElementById("immersivePedestrianArea"),
+          immersiveAreaOther: document.getElementById("immersiveAreaOther"),
+          roadMarksFinal: document.getElementById("roadMarksFinal"),
+          pedestrianOverpass: document.getElementById("pedestrianOverpass"),
+          pedestrianUnderpass: document.getElementById("pedestrianUnderpass"),
+          underpassArea: document.getElementById("underpassArea"),
+          building: document.getElementById("building"),
+          flowerbedArea: document.getElementById("flowerbedArea"),
+          forestArea: document.getElementById("forestArea"),
+          greenRoadbedArea: document.getElementById("greenRoadbedArea"),
+          waterArea: document.getElementById("waterArea"),
+          shoreArea: document.getElementById("shoreArea"),
+          looseBuildingArea: document.getElementById("looseBuildingArea"),
+          sportArea: document.getElementById("sportArea"),
+          bridgeArea: document.getElementById("bridgeArea"),
+          kioskArea: document.getElementById("kioskArea"),
+          rawAll: document.getElementById("rawAll"),
+          area: document.getElementById("area"),
+          point: document.getElementById("point"),
+          other: document.getElementById("other"),
+          tree: document.getElementById("tree"),
+          bush: document.getElementById("bush"),
+          streetFurniture: document.getElementById("streetFurniture"),
+          lightingPoint: document.getElementById("lightingPoint"),
+          trafficControlPoint: document.getElementById("trafficControlPoint"),
+          parkingPoint: document.getElementById("parkingPoint"),
+          transportStopPoint: document.getElementById("transportStopPoint"),
+          poiPoint: document.getElementById("poiPoint"),
+          sightPoint: document.getElementById("sightPoint"),
+          fountainPoint: document.getElementById("fountainPoint"),
+          monumentPoint: document.getElementById("monumentPoint"),
+          recreationPoint: document.getElementById("recreationPoint"),
+          modelPoint: document.getElementById("modelPoint"),
+          modelInstances: document.getElementById("modelInstances"),
+        },
+        selectAllLayers: document.getElementById("select-all-layers"),
+        clearAllLayers: document.getElementById("clear-all-layers"),
+        rasterReplacesMap: document.getElementById("raster-underlay-replaces-map"),
+        mapSeason: document.getElementById("map-season"),
+        terrainEnabled: document.getElementById("terrain-enabled"),
+        sublayer: document.getElementById("sublayer"),
+        clearSublayer: document.getElementById("clear-sublayer"),
+        notice: document.getElementById("notice"),
+        features: document.getElementById("features"),
+      };
+
+      const colors = {
+        ald: "#2563eb",
+        road: "#2fb96d",
+        roadOutline: "#38bdf8",
+        trafficLines: "#f59e0b",
+        rail: "#a855f7",
+        walkway: "#22d3ee",
+        walkwaySurface: "#cbd5e1",
+        tileArea: "#e9e5d6",
+          pedestrianArea: "#22d3ee",
+          roadShape: "#8b949e",
+          immersiveRoad: "#0f766e",
+          immersiveLine: "#ff7a00",
+          immersiveArea: "#84cc16",
+          immersivePedestrianArea: "#ffffff",
+          immersiveAreaOther: "#84cc16",
+          roadMarksFinal: "#ff7a00",
+          roadOverpassBaseArea: "#38bdf8",
+          roadUnderpassBaseArea: "#0f172a",
+          pedOverpassBaseArea: "#facc15",
+          pedUnderpassBaseArea: "#7c3aed",
+          pedestrianOverpass: "#facc15",
+          pedestrianUnderpass: "#7c3aed",
+          underpassArea: "#7c3aed",
+          building: "#ffd400",
+        flowerbedArea: "#6ee85d",
+        forestArea: "#15803d",
+        greenRoadbedArea: "#bef264",
+        waterArea: "#0ea5e9",
+        shoreArea: "#7dd3fc",
+        looseBuildingArea: "#ca8a04",
+          sportArea: "#22c55e",
+          miscArea: "#78716c",
+          bridgeArea: "#94a3b8",
+          kioskArea: "#c084fc",
+          rawAll: "#ffffff",
+          area: "#a3e635",
+          point: "#7c3aed",
+          other: "#64748b",
+        tree: "#dc2626",
+        bush: "#2563eb",
+        streetFurniture: "#ff5252",
+        lightingPoint: "#facc15",
+        trafficControlPoint: "#ef4444",
+        parkingPoint: "#60a5fa",
+        transportStopPoint: "#2563eb",
+        poiPoint: "#7c3aed",
+        sightPoint: "#f97316",
+        fountainPoint: "#38bdf8",
+        monumentPoint: "#fb923c",
+        recreationPoint: "#22c55e",
+        modelPoint: "#a855f7",
+        modelInstances: "#14b8a6",
+        roadMarkingPoint: "#2f6df6",
+        exact: "#0891b2",
+      };
+
+      /**
+       * MapGL v1 currently crashes its render loop with some dynamic GeoJsonSource layers
+       * (`T.forEach is not a function`). Keep the viewer on stable dynamic primitives.
+       */
+      const VIEWER_USE_GEOJSON_BATCH = false;
+      const VIEWER_POINT_ICON = "_viewer_decoded_pt";
+      const VIEWER_SOURCE_ATTR = "dgisViewerTag";
+
+      let map;
+      let mapglApi = null;
+      let mapResizeObserver;
+      let mapResizeRaf = 0;
+      let viewerMapClickHandler = null;
+      let viewerPointIconObjectUrl = null;
+      let viewerTagSeq = 0;
+      let canvasDrawRaf = 0;
+      /** Double-rAF warmup so `map.project` runs after MapGL applies the camera for this frame. */
+      let canvasDrawWarm1 = 0;
+      let canvasDrawWarm2 = 0;
+      /** True while sync+paint runs — avoids overlapping schedules from map events mid-paint. */
+      let canvasPainting = false;
+      let canvasMapViewHandlers = [];
+      /** Extra repaint frames after camera events (covers late matrix commit / flaky isIdle). */
+      let canvasTailFrames = 0;
+      /** Consecutive frames where `isIdle()` is true while zoomed into 3D mesh detail (idle flutters during streaming). */
+      let canvasMapIdleStreak = 0;
+      let projectCanvasOffsetDx = 0;
+      let projectCanvasOffsetDy = 0;
+      const CANVAS_MAP_TAIL_EVENTS = ["move", "movestart", "zoom", "rotation", "pitch"];
+      /** `idle` is registered separately — it needs a stronger tail near close zoom when 3D assets load. */
+      const CANVAS_MAP_SYNC_EVENTS = ["resize", "moveend", "pitchend", "rotationend", "zoomend"];
+      let rasterLayerScratch = null;
+      let decodedLayerScratch = null;
+      let canvasLayerData = {};
+      let rasterUnderlay = null;
+      let rasterImages = new Map();
+      let hasRasterManifest = false;
+
+      function queueMapResize() {
+        if (mapResizeRaf) return;
+        mapResizeRaf = requestAnimationFrame(() => {
+          mapResizeRaf = 0;
+          callMapResize();
+        });
+      }
+
+      /** Kill accidental window/document scroll (Electron/WebKit); keeps layout from "sticking" shifted up. */
+      function clampViewerChromeScroll() {
+        const root = document.documentElement;
+        if (root.scrollTop || root.scrollLeft) {
+          root.scrollTop = 0;
+          root.scrollLeft = 0;
+        }
+        if (document.body && (document.body.scrollTop || document.body.scrollLeft)) {
+          document.body.scrollTop = 0;
+          document.body.scrollLeft = 0;
+        }
+        if (window.scrollX || window.scrollY) {
+          window.scrollTo(0, 0);
+        }
+      }
+
+      /** Same-tick panel scroll restore + document clamp (no async — avoids stuck half-viewport). */
+      function setNoticeText(text) {
+        const panel = document.querySelector(".panel");
+        const st = panel ? panel.scrollTop : 0;
+        ui.notice.textContent = text;
+        if (panel) panel.scrollTop = st;
+        clampViewerChromeScroll();
+      }
+
+      function setNoticeHtml(html) {
+        const panel = document.querySelector(".panel");
+        const st = panel ? panel.scrollTop : 0;
+        ui.notice.innerHTML = html;
+        if (panel) panel.scrollTop = st;
+        clampViewerChromeScroll();
+      }
+
+      const decodeStepOrder = new Map();
+
+      function setDecodeProgress(progress) {
+        if (!ui.decodeProgress || !progress) return;
+        const percent = Math.max(0, Math.min(100, Number(progress.percent || 0)));
+        ui.decodeProgress.classList.add("is-active");
+        ui.decodeProgressLabel.textContent = progress.label || "Working...";
+        ui.decodeProgressPercent.textContent = `${Math.round(percent)}%`;
+        ui.decodeProgressFill.style.width = `${percent}%`;
+
+        if (Array.isArray(progress.steps) && progress.steps.length) {
+          progress.steps.forEach((step, index) => decodeStepOrder.set(step.id, index));
+          const activeIndex = decodeStepOrder.has(progress.stage) ? decodeStepOrder.get(progress.stage) : -1;
+          ui.decodeProgressSteps.innerHTML = progress.steps
+            .map((step, index) => {
+              const cls = index < activeIndex || progress.status === "completed" ? " is-done" : index === activeIndex ? " is-active" : "";
+              return `<div class="decode-progress__step${cls}"><span class="decode-progress__dot"></span><span>${step.label}</span></div>`;
+            })
+            .join("");
+        }
+
+        if (progress.status === "completed") {
+          ui.decodeProgress.classList.remove("is-active");
+        }
+      }
+
+      function resetDecodeProgress(label = "Preparing decode pipeline") {
+        if (!ui.decodeProgress) return;
+        ui.decodeProgress.classList.add("is-active");
+        ui.decodeProgressLabel.textContent = label;
+        ui.decodeProgressPercent.textContent = "0%";
+        ui.decodeProgressFill.style.width = "0%";
+        ui.decodeProgressSteps.innerHTML = "";
+      }
+
+      function hideDecodeProgress() {
+        if (!ui.decodeProgress) return;
+        ui.decodeProgress.classList.remove("is-active");
+      }
+
+      if (window.electronAPI && typeof window.electronAPI.onDecodeProgress === "function") {
+        window.electronAPI.onDecodeProgress((progress) => {
+          setDecodeProgress(progress);
+          if (progress && progress.label && progress.status !== "completed") {
+            setNoticeText(progress.label);
+          }
+        });
+      }
+
+      function callMapResize() {
+        syncMapElementSize();
+        resizeCanvases();
+        if (map) {
+          try {
+            if (typeof map.invalidateSize === "function") map.invalidateSize();
+            else if (typeof map.resize === "function") map.resize();
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        scheduleCanvasDraw();
+        clampViewerChromeScroll();
+      }
+
+      function syncMapElementSize() {
+        const stage = document.getElementById("map-stage");
+        const mapEl = document.getElementById("map");
+        if (!stage || !mapEl) return;
+        const sw = Math.max(1, stage.offsetWidth);
+        const sh = Math.max(1, stage.offsetHeight);
+        mapEl.style.width = `${sw}px`;
+        mapEl.style.height = `${sh}px`;
+      }
+
+      async function settleViewportForProjection() {
+        callMapResize();
+        await nextFrame();
+        callMapResize();
+      }
+
+      function scheduleMapResize() {
+        queueMapResize();
+      }
+
+      /** After heavy layer work layout settles over 1–2 frames; single rAF left the map/stage wrong height. */
+      function scheduleMapResizeAfterLayer() {
+        queueMapResize();
+        requestAnimationFrame(queueMapResize);
+        requestAnimationFrame(() => requestAnimationFrame(queueMapResize));
+        setTimeout(queueMapResize, 0);
+        setTimeout(queueMapResize, 48);
+        setTimeout(queueMapResize, 160);
+      }
+
+      /** Called right after `new Map(...)`: stage size + MapGL need several frames before `project` is stable. */
+      function scheduleMapResizeAggressive() {
+        scheduleMapResizeAfterLayer();
+      }
+
+      function setupMapResizeObserver() {
+        const targets = [
+          document.querySelector(".shell"),
+          document.querySelector(".map-stage"),
+        ].filter(Boolean);
+        if (!targets.length || typeof ResizeObserver === "undefined") return;
+        if (mapResizeObserver) mapResizeObserver.disconnect();
+        mapResizeObserver = new ResizeObserver(() => {
+          queueMapResize();
+          scheduleCanvasDraw();
+        });
+        targets.forEach((node) => mapResizeObserver.observe(node));
+      }
+
+      setupMapResizeObserver();
+      window.addEventListener("resize", queueMapResize);
+      window.addEventListener("error", (event) => {
+        if (ui && ui.notice) ui.notice.textContent = `Viewer error: ${event.message || "unknown error"}`;
+      });
+      window.addEventListener("unhandledrejection", (event) => {
+        const reason = event.reason;
+        const message = reason && reason.message ? reason.message : String(reason || "unknown rejection");
+        if (ui && ui.notice) ui.notice.textContent = `Viewer error: ${message}`;
+      });
+
+      let loaded = {};
+      let overlayHandles = {};
+      let renderGeneration = 0;
+
+      async function applyDecodedBaseFromUserPath(userPath) {
+        const raw = (userPath || "").trim();
+        if (!raw) {
+          await resolveLatestDecodedDir();
+          return;
+        }
+        if (
+          window.electronAPI &&
+          typeof window.electronAPI.pathToFileUrl === "function" &&
+          (/^[a-zA-Z]:\\|^\\\\/.test(raw) || (raw.startsWith("/") && !raw.startsWith("//")))
+        ) {
+          const r = await window.electronAPI.pathToFileUrl(raw);
+          if (r && r.ok) {
+            decodedBaseUrl = toFetchBaseUrl(r.href);
+            FILES = makeFiles(decodedBaseUrl);
+            loaded = {};
+            resetRasterUnderlay();
+            return;
+          }
+        }
+        decodedBaseUrl = toFetchBaseUrl(raw);
+        FILES = makeFiles(decodedBaseUrl);
+        loaded = {};
+        resetRasterUnderlay();
+      }
+
+      async function resolveLatestDecodedDir() {
+        let rel = FALLBACK_DECODED_DIR;
+        try {
+          const response = await fetch("./decoded/latest.json", { cache: "no-store" });
+          if (!response.ok) throw new Error(`latest.json ${response.status}`);
+          const latest = await response.json();
+          rel = latest.url || FALLBACK_DECODED_DIR;
+        } catch {
+          rel = FALLBACK_DECODED_DIR;
+        }
+        decodedBaseUrl = toFetchBaseUrl(rel);
+        FILES = makeFiles(decodedBaseUrl);
+        loaded = {};
+        resetRasterUnderlay();
+        if (ui.decodedFolderPath) {
+          ui.decodedFolderPath.value = rel;
+        }
+      }
+
+      function setSourceMode(mode) {
+        sourceMode = mode === "capture" ? "capture" : "decoded";
+        localStorage.setItem(LS_SOURCE_MODE, sourceMode);
+        ui.selectCaptureJson.classList.toggle("is-active", sourceMode === "capture");
+        ui.selectDecodedFolder.classList.toggle("is-active", sourceMode === "decoded");
+      }
+
+      function preferredSourceMode(savedFolder, savedJson) {
+        const savedMode = localStorage.getItem(LS_SOURCE_MODE);
+        if (savedMode === "capture" && savedJson) return "capture";
+        if (savedMode === "decoded" && savedFolder) return "decoded";
+        if (savedFolder) return "decoded";
+        if (savedJson) return "capture";
+        return "decoded";
+      }
+
+      async function pickCaptureJsonDialog() {
+        if (!window.electronAPI || typeof window.electronAPI.pickJsonFile !== "function") {
+          ui.notice.textContent = "Выбор JSON доступен в десктопном приложении.";
+          return;
+        }
+        const r = await window.electronAPI.pickJsonFile();
+        if (!r || r.canceled) return;
+        if (r.path) {
+          captureJsonPath = r.path;
+          ui.decodeJsonPath.value = r.path;
+          localStorage.setItem(LS_CAPTURE_JSON, r.path);
+          setSourceMode("capture");
+        }
+      }
+
+      async function pickDecodedFolderDialog() {
+        if (!window.electronAPI || typeof window.electronAPI.pickFolder !== "function") {
+          ui.notice.textContent = "Выбор папки доступен в десктопном приложении.";
+          return;
+        }
+        const r = await window.electronAPI.pickFolder();
+        if (!r || r.canceled) return;
+        if (r.path) {
+          ui.decodedFolderPath.value = r.path;
+          localStorage.setItem(LS_DECODED_FOLDER, r.path);
+          setSourceMode("decoded");
+          await applyDecodedBaseFromUserPath(r.path);
+          if (map) {
+            renderGeneration += 1;
+            for (const k of Object.keys(overlayHandles)) {
+              clearLayer(k);
+            }
+            await loadSublayerOptions();
+            updateNotice();
+          }
+        }
+      }
+
+      function markPathFieldsPickable() {
+        if (window.electronAPI && window.electronAPI.pickJsonFile) {
+          ui.decodeJsonPath.classList.add("path-field--pickable");
+          ui.decodedFolderPath.classList.add("path-field--pickable");
+        }
+      }
+
+      async function loadSavedApiKey() {
+        try {
+          const qp = new URLSearchParams(window.location.search);
+          const fromUrl = qp.get("mapglKey");
+          if (fromUrl) {
+            localStorage.setItem("mapglCaptureKey", fromUrl);
+          }
+        } catch (_) {
+          /* ignore */
+        }
+        const localKey = localStorage.getItem("mapglCaptureKey") || "";
+        if (localKey) ui.key.value = localKey;
+        if (window.electronAPI && typeof window.electronAPI.getApiKey === "function") {
+          try {
+            const result = await window.electronAPI.getApiKey();
+            if (result && result.ok && result.apiKey) {
+              ui.key.value = result.apiKey;
+              localStorage.setItem("mapglCaptureKey", result.apiKey);
+            }
+          } catch (e) {
+            /* localStorage fallback stays active */
+          }
+        }
+      }
+
+      let apiKeySaveTimer = 0;
+      const apiKeyReady = loadSavedApiKey();
+      ui.key.addEventListener("input", () => {
+        localStorage.setItem("mapglCaptureKey", ui.key.value);
+        if (window.electronAPI && typeof window.electronAPI.setApiKey === "function") {
+          clearTimeout(apiKeySaveTimer);
+          apiKeySaveTimer = setTimeout(() => {
+            window.electronAPI.setApiKey(ui.key.value).catch(() => {});
+          }, 250);
+        }
+      });
+      Object.entries({
+        ald: false,
+        road: true,
+        roadOutline: false,
+        trafficLines: false,
+        rail: false,
+        walkway: false,
+        walkwaySurface: false,
+        tileArea: false,
+        pedestrianArea: false,
+        roadShape: false,
+        immersiveRoad: false,
+        immersivePedestrianArea: false,
+        immersiveAreaOther: false,
+        roadMarksFinal: false,
+        pedestrianOverpass: false,
+        pedestrianUnderpass: false,
+        underpassArea: false,
+        building: false,
+        flowerbedArea: false,
+        forestArea: false,
+        greenRoadbedArea: false,
+        waterArea: false,
+        shoreArea: false,
+        looseBuildingArea: false,
+        sportArea: false,
+        bridgeArea: false,
+        kioskArea: false,
+        rawAll: false,
+        area: false,
+        point: false,
+        other: false,
+        tree: false,
+        bush: false,
+        streetFurniture: false,
+        lightingPoint: false,
+        trafficControlPoint: false,
+        parkingPoint: false,
+        transportStopPoint: false,
+        poiPoint: false,
+        sightPoint: false,
+        fountainPoint: false,
+        monumentPoint: false,
+        recreationPoint: false,
+        modelPoint: false,
+        modelInstances: false,
+      }).forEach(([name, checked]) => {
+        ui.checks[name].checked = checked;
+      });
+
+      markPathFieldsPickable();
+      writeViewerMapStyleToUi(readViewerMapStylePreference());
+      if (ui.mapSeason) {
+        ui.mapSeason.addEventListener("change", () => applyViewerMapStyleToMap());
+      }
+      if (ui.terrainEnabled) {
+        ui.terrainEnabled.addEventListener("change", () => applyViewerMapStyleToMap());
+      }
+      if (ui.rasterReplacesMap) {
+        ui.rasterReplacesMap.checked = localStorage.getItem(LS_RASTER_REPLACES_MAP) === "1";
+        ui.rasterReplacesMap.addEventListener("change", () => {
+          localStorage.setItem(LS_RASTER_REPLACES_MAP, ui.rasterReplacesMap.checked ? "1" : "0");
+          syncRasterUnderlayDisplayMode();
+          scheduleCanvasDraw();
+        });
+      }
+      captureJsonPath = localStorage.getItem(LS_CAPTURE_JSON) || "";
+      ui.decodeJsonPath.value = captureJsonPath;
+      const savedFolder = localStorage.getItem(LS_DECODED_FOLDER) || "";
+      setSourceMode(preferredSourceMode(savedFolder, captureJsonPath));
+      if (savedFolder) {
+        ui.decodedFolderPath.value = savedFolder;
+        void applyDecodedBaseFromUserPath(savedFolder);
+      } else {
+        void resolveLatestDecodedDir();
+      }
+
+      ui.selectCaptureJson.addEventListener("click", () => void pickCaptureJsonDialog());
+      ui.selectDecodedFolder.addEventListener("click", () => void pickDecodedFolderDialog());
+      ui.decodeJsonPath.addEventListener("click", () => void pickCaptureJsonDialog());
+      ui.decodedFolderPath.addEventListener("click", () => void pickDecodedFolderDialog());
+      const clearJsonBtn = document.getElementById("clear-json-path");
+      if (clearJsonBtn) {
+        clearJsonBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          captureJsonPath = "";
+          ui.decodeJsonPath.value = "";
+          localStorage.removeItem(LS_CAPTURE_JSON);
+          if (sourceMode === "capture") setSourceMode("decoded");
+        });
+      }
+
+      function readCoordinates(input) {
+        const [latText, lngText] = input.value.split(",").map((part) => part.trim());
+        const lat = Number(latText);
+        const lng = Number(lngText);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [61.392198, 55.16923];
+        return [lng, lat];
+      }
+
+      async function loadGeoJson(name) {
+        if (!loaded[name]) {
+          if (name === "pedestrianOverpass" || name === "pedestrianUnderpass") {
+            const baseName = name === "pedestrianOverpass" ? "pedOverpassBaseArea" : "pedUnderpassBaseArea";
+            const [lineResponse, baseResponse] = await Promise.all([
+              fetch(FILES[name], { cache: "no-store" }),
+              fetch(FILES[baseName], { cache: "no-store" }),
+            ]);
+            if (!lineResponse.ok) throw new Error(`${name}: ${lineResponse.status}`);
+            const lineGeojson = await lineResponse.json();
+            const baseGeojson = baseResponse.ok ? await baseResponse.json() : { type: "FeatureCollection", features: [] };
+            loaded[name] = {
+              type: "FeatureCollection",
+              features: [
+                ...((baseGeojson && baseGeojson.features) || []),
+                ...((lineGeojson && lineGeojson.features) || []),
+              ],
+            };
+            return loaded[name];
+          }
+          let response = await fetch(FILES[name], { cache: "no-store" });
+          if (!response.ok && name === "roadOutline") {
+            response = await fetch(FILES.road, { cache: "no-store" });
+          }
+          if (!response.ok && name === "trafficLines") {
+            loaded[name] = { type: "FeatureCollection", features: [] };
+            return loaded[name];
+          }
+          if (!response.ok) throw new Error(`${name}: ${response.status}`);
+          loaded[name] = await response.json();
+        }
+        return loaded[name];
+      }
+
+      function isRoadOutlineFeature(feature) {
+        const props = feature.properties || {};
+        const sublayer = String(props.db_sublayer || "");
+        const roadPart = String(props.db_road_part || "");
+        return (
+          props.road_outline === true ||
+          /^Roadbed_outline/i.test(sublayer) ||
+          /^border_/i.test(roadPart) ||
+          /_overpasses|_underpasses/i.test(sublayer)
+        );
+      }
+
+      function geoJsonForViewerLayer(name, geojson) {
+        if (!geojson || !Array.isArray(geojson.features)) return geojson;
+        if (name === "road") {
+          return {
+            ...geojson,
+            features: geojson.features.filter((feature) => !isRoadOutlineFeature(feature)),
+          };
+        }
+        if (name === "roadOutline" && geojson.features.some(isRoadOutlineFeature)) {
+          return {
+            ...geojson,
+            features: geojson.features
+              .filter(isRoadOutlineFeature)
+              .map((feature) => ({
+                ...feature,
+                properties: {
+                  ...(feature.properties || {}),
+                  viewer_layer: "roadOutline",
+                },
+              })),
+          };
+        }
+        return geojson;
+      }
+
+      async function loadSublayerOptions() {
+        const summary = await loadGeoJson("sublayerSummary");
+        const current = ui.sublayer.value;
+        ui.sublayer.innerHTML = '<option value="">Choose exact layer...</option>';
+        summary.slice(0, 260).forEach((item) => {
+          const option = document.createElement("option");
+          option.value = summaryKey(item);
+          option.textContent =
+            `${item.count} | ${item.name} | ${item.category || "-"} | ` +
+            `${item.dbGeometryType || item.geometryType || "-"} | ${item.objectClass || item.parkingType || item.roadPart || "-"}`;
+          ui.sublayer.appendChild(option);
+        });
+        ui.sublayer.value = current;
+      }
+
+      function summaryKey(item) {
+        return [
+          item.name || "",
+          item.category || "",
+          item.geometryType || "",
+          item.dbGeometryType || "",
+          item.objectClass || "",
+          item.parkingType || "",
+          item.roadPart || "",
+        ].join("\u001f");
+      }
+
+      function featureSublayerKey(feature) {
+        const props = feature.properties || {};
+        return [
+          props.db_sublayer || props.db_object_class || props.db_geometry_type || "(no semantic attrs)",
+          props.category || "",
+          feature.geometry?.type || "",
+          props.db_geometry_type || "",
+          props.db_object_class || "",
+          props.db_parking_type || "",
+          props.db_road_part || "",
+        ].join("\u001f");
+      }
+
+      function markerElement(name, feature) {
+        const element = document.createElement("button");
+        const label =
+          feature.properties?.label ||
+          feature.properties?.db_label ||
+          feature.properties?.db_label2 ||
+          name;
+        element.type = "button";
+        element.title = label;
+        element.className = `viewer-marker viewer-marker--${name}`;
+        element.style.zIndex = name === "ald" ? "10" : "100";
+        if (name === "exact") {
+          element.style.background = colors.exact;
+        }
+        element.addEventListener("click", () => {
+          showFeature(feature);
+        });
+        return element;
+      }
+
+      function showFeature(feature) {
+        ui.features.textContent = JSON.stringify(feature.properties || {}, null, 2);
+      }
+
+      function detachViewerMapClick() {
+        if (!map || !viewerMapClickHandler) return;
+        try {
+          map.off("click", viewerMapClickHandler);
+        } catch (_) {
+          /* ignore */
+        }
+        viewerMapClickHandler = null;
+      }
+
+      function attachViewerMapClick() {
+        if (!map) return;
+        detachViewerMapClick();
+        viewerMapClickHandler = (ev) => {
+          const feature = ev?.targetData?.feature;
+          if (feature) showFeature(feature);
+        };
+        map.on("click", viewerMapClickHandler);
+      }
+
+      function waitForStyleLoad(m) {
+        return Promise.race([
+          new Promise((resolve) => {
+            try {
+              if (typeof m.isStyleLoaded === "function" && m.isStyleLoaded()) {
+                resolve();
+                return;
+              }
+            } catch (_) {
+              /* ignore */
+            }
+            const done = () => {
+              try {
+                m.off("styleload", done);
+              } catch (_) {
+                /* ignore */
+              }
+              resolve();
+            };
+            m.on("styleload", done);
+          }),
+          new Promise((resolve) => setTimeout(resolve, 25000)),
+        ]);
+      }
+
+      function hexToRgba(hex, alpha) {
+        const s = (hex || "").trim();
+        const m = /^#?([0-9a-f]{6})$/i.exec(s);
+        if (!m) return `rgba(255,255,255,${alpha})`;
+        const n = parseInt(m[1], 16);
+        const r = (n >> 16) & 255;
+        const g = (n >> 8) & 255;
+        const b = n & 255;
+        const a = Math.max(0, Math.min(1, alpha));
+        return `rgba(${r},${g},${b},${a})`;
+      }
+
+      function isThinLineAreaCategory(name) {
+        return (
+          name === "area" ||
+          name === "walkwaySurface" ||
+          name === "tileArea" ||
+          name === "pedestrianArea" ||
+          name === "roadShape" ||
+          name === "immersiveRoad" ||
+          name === "immersiveArea" ||
+          (typeof name === "string" && name.endsWith("Area"))
+        );
+      }
+
+      function lineVisualForCategory(name) {
+        const base = colors[name] || "#ffffff";
+        const width =
+          name === "building" ? 1.5 : isThinLineAreaCategory(name) ? 1 : 2.4;
+        const opacity = isThinLineAreaCategory(name) ? 0.55 : name === "building" ? 0.85 : 0.86;
+        return { color: hexToRgba(base, opacity), width };
+      }
+
+      function polygonVisualForCategory(name, feature) {
+        const fill = featureColor(name, feature);
+        const opacity =
+          name === "walkwaySurface"
+            ? 0.82
+            : name === "tileArea"
+              ? 0.72
+              : name === "roadShape"
+                ? 0.5
+                : 0.28;
+        const strokeW = name === "roadShape" || name === "walkwaySurface" ? 1 : 0.8;
+        return {
+          fill: hexToRgba(fill, opacity),
+          stroke: hexToRgba(fill, Math.min(1, opacity + 0.15)),
+          strokeW,
+        };
+      }
+
+      function flattenGeoFeatures(features) {
+        const out = [];
+        for (const f of features) {
+          const g = f && f.geometry;
+          if (!g) continue;
+          if (g.type === "Point" || g.type === "LineString" || g.type === "Polygon") {
+            out.push(f);
+            continue;
+          }
+          if (g.type === "MultiPoint") {
+            for (const c of g.coordinates || []) {
+              out.push({ ...f, geometry: { type: "Point", coordinates: c } });
+            }
+            continue;
+          }
+          if (g.type === "MultiLineString") {
+            for (const line of g.coordinates || []) {
+              out.push({ ...f, geometry: { type: "LineString", coordinates: line } });
+            }
+            continue;
+          }
+          if (g.type === "MultiPolygon") {
+            for (const poly of g.coordinates || []) {
+              out.push({ ...f, geometry: { type: "Polygon", coordinates: poly } });
+            }
+          }
+        }
+        return out;
+      }
+
+      function splitGeoFeaturesByGeometry(features) {
+        const points = [];
+        const lines = [];
+        const polygons = [];
+        for (const f of features) {
+          const t = f.geometry && f.geometry.type;
+          if (t === "Point") points.push(f);
+          else if (t === "LineString") lines.push(f);
+          else if (t === "Polygon") polygons.push(f);
+        }
+        return { points, lines, polygons };
+      }
+
+      function decorateCategoryFeature(name, feature) {
+        const props = { ...(feature.properties || {}) };
+        const g = feature.geometry;
+        if (!g) return { ...feature, properties: props };
+        if (g.type === "Point") {
+          props.__vc_iconColor = colors[name] || "#ffffff";
+          return { ...feature, properties: props };
+        }
+        if (g.type === "LineString") {
+          const lv = lineVisualForCategory(name);
+          props.__vc_line = lv.color;
+          props.__vc_width = lv.width;
+          return { ...feature, properties: props };
+        }
+        if (g.type === "Polygon") {
+          const pv = polygonVisualForCategory(name, feature);
+          props.__vc_fill = pv.fill;
+          props.__vc_stroke = pv.stroke;
+          props.__vc_strokeW = pv.strokeW;
+          return { ...feature, properties: props };
+        }
+        return { ...feature, properties: props };
+      }
+
+      function decorateExactFeature(feature) {
+        const props = { ...(feature.properties || {}) };
+        const g = feature.geometry;
+        if (!g) return { ...feature, properties: props };
+        if (g.type === "Point") {
+          props.__vc_iconColor = colors.exact;
+          return { ...feature, properties: props };
+        }
+        if (g.type === "LineString") {
+          props.__vc_line = hexToRgba(colors.exact, 0.92);
+          props.__vc_width = 3;
+          return { ...feature, properties: props };
+        }
+        if (g.type === "Polygon") {
+          props.__vc_fill = hexToRgba(colors.exact, 0.35);
+          props.__vc_stroke = hexToRgba(colors.exact, 0.75);
+          props.__vc_strokeW = 1;
+          return { ...feature, properties: props };
+        }
+        return { ...feature, properties: props };
+      }
+
+      function ensureViewerPointIcon(m) {
+        if (!m || typeof m.addIcon !== "function") return false;
+        if (viewerPointIconObjectUrl) return true;
+        try {
+          const svg =
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="white"/></svg>';
+          viewerPointIconObjectUrl = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+          if (typeof m.removeIcon === "function") {
+            try {
+              m.removeIcon(VIEWER_POINT_ICON);
+            } catch (_) {
+              /* ignore */
+            }
+          }
+          m.addIcon(VIEWER_POINT_ICON, { url: viewerPointIconObjectUrl });
+          return true;
+        } catch (err) {
+          console.warn("Viewer: addIcon failed, DOM markers fallback for points", err);
+          if (viewerPointIconObjectUrl) {
+            try {
+              URL.revokeObjectURL(viewerPointIconObjectUrl);
+            } catch (_) {
+              /* ignore */
+            }
+            viewerPointIconObjectUrl = null;
+          }
+          return false;
+        }
+      }
+
+      function disposeViewerPointIcon(m) {
+        if (m && typeof m.removeIcon === "function") {
+          try {
+            m.removeIcon(VIEWER_POINT_ICON);
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        if (viewerPointIconObjectUrl) {
+          try {
+            URL.revokeObjectURL(viewerPointIconObjectUrl);
+          } catch (_) {
+            /* ignore */
+          }
+          viewerPointIconObjectUrl = null;
+        }
+      }
+
+      function removeStyleLayerSafe(m, layerId) {
+        if (!m || !layerId) return;
+        try {
+          if (typeof m.hasLayer === "function" && !m.hasLayer(layerId)) return;
+        } catch (_) {
+          /* ignore */
+        }
+        try {
+          m.removeLayer(layerId);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+
+      function clearLayer(name) {
+        const bundle = overlayHandles[name];
+        if (!bundle) return;
+        try {
+          bundle.cleanup();
+        } catch (_) {
+          /* ignore */
+        }
+        delete overlayHandles[name];
+      }
+
+      function count(name) {
+        return overlayHandles[name]?.featureCount || 0;
+      }
+
+      function nextFrame() {
+        return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      }
+
+      function activeLayerNames() {
+        return Object.entries(ui.checks)
+          .filter(([, checkbox]) => checkbox.checked)
+          .map(([name]) => name);
+      }
+
+      function unbindCanvasFromMap() {
+        if (canvasDrawWarm1) {
+          cancelAnimationFrame(canvasDrawWarm1);
+          canvasDrawWarm1 = 0;
+        }
+        if (canvasDrawWarm2) {
+          cancelAnimationFrame(canvasDrawWarm2);
+          canvasDrawWarm2 = 0;
+        }
+        if (canvasDrawRaf) {
+          cancelAnimationFrame(canvasDrawRaf);
+          canvasDrawRaf = 0;
+        }
+        canvasTailFrames = 0;
+        canvasMapIdleStreak = 0;
+        canvasPainting = false;
+        if (!canvasMapViewHandlers.length) return;
+        const m = map;
+        if (m && typeof m.off === "function") {
+          for (const [eventName, fn] of canvasMapViewHandlers) {
+            try {
+              m.off(eventName, fn);
+            } catch (_) {
+              /* ignore */
+            }
+          }
+        }
+        canvasMapViewHandlers = [];
+      }
+
+      function syncProjectCanvasOffset() {
+        const mapEl = document.getElementById("map");
+        const canvas = decodedCanvas();
+        if (!mapEl || !canvas) {
+          projectCanvasOffsetDx = 0;
+          projectCanvasOffsetDy = 0;
+          return;
+        }
+        const mr = mapEl.getBoundingClientRect();
+        const cr = canvas.getBoundingClientRect();
+        projectCanvasOffsetDx = mr.left - cr.left;
+        projectCanvasOffsetDy = mr.top - cr.top;
+      }
+
+      function mapZoomLevel() {
+        try {
+          if (map && typeof map.getZoom === "function") return Number(map.getZoom());
+        } catch (_) {
+          /* ignore */
+        }
+        return 0;
+      }
+
+      /**
+       * Near this zoom MapGL streams extruded buildings / immersive meshes; `isIdle` and `idle`
+       * often flap while GL rebuilds, which used to stop the overlay loop one frame too early.
+       */
+      function overlayHeavyDetailZoom() {
+        return mapZoomLevel() >= 16.25;
+      }
+
+      function bindCanvasToMap() {
+        unbindCanvasFromMap();
+        if (!map || typeof map.on !== "function") return;
+        const bumpTail = () => {
+          const near = overlayHeavyDetailZoom();
+          canvasTailFrames = Math.max(canvasTailFrames, near ? 18 : 12);
+          canvasMapIdleStreak = 0;
+          scheduleCanvasDraw();
+        };
+        const syncOnce = () => {
+          scheduleCanvasDraw();
+        };
+        const onMapIdle = () => {
+          if (overlayHeavyDetailZoom()) canvasTailFrames = Math.max(canvasTailFrames, 28);
+          else canvasTailFrames = Math.max(canvasTailFrames, 6);
+          scheduleCanvasDraw();
+        };
+        for (const eventName of CANVAS_MAP_TAIL_EVENTS) {
+          try {
+            map.on(eventName, bumpTail);
+            canvasMapViewHandlers.push([eventName, bumpTail]);
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        for (const eventName of CANVAS_MAP_SYNC_EVENTS) {
+          try {
+            map.on(eventName, syncOnce);
+            canvasMapViewHandlers.push([eventName, syncOnce]);
+          } catch (_) {
+            /* ignore */
+          }
+        }
+        try {
+          map.on("idle", onMapIdle);
+          canvasMapViewHandlers.push(["idle", onMapIdle]);
+        } catch (_) {
+          /* ignore */
+        }
+      }
+
+      function underlayCanvas() {
+        return document.getElementById("underlay-canvas");
+      }
+
+      function decodedCanvas() {
+        return document.getElementById("decoded-canvas");
+      }
+
+      function resizeCanvases() {
+        const dpr = window.devicePixelRatio || 1;
+        for (const canvas of [underlayCanvas(), decodedCanvas()]) {
+          if (!canvas) continue;
+          const rect = canvas.getBoundingClientRect();
+          const nextW = Math.max(1, Math.round(rect.width * dpr));
+          const nextH = Math.max(1, Math.round(rect.height * dpr));
+          const dw = Math.abs(nextW - canvas.width);
+          const dh = Math.abs(nextH - canvas.height);
+          const jitter =
+            canvas.width > 0 &&
+            canvas.height > 0 &&
+            dw <= 1 &&
+            dh <= 1 &&
+            (nextW !== canvas.width || nextH !== canvas.height);
+          if (jitter) continue;
+          if (canvas.width !== nextW || canvas.height !== nextH) {
+            canvas.width = nextW;
+            canvas.height = nextH;
+            if (!canvasPainting) scheduleCanvasDraw();
+          }
+        }
+      }
+
+      function scheduleCanvasDraw() {
+        if (canvasDrawRaf || canvasDrawWarm1 || canvasDrawWarm2 || canvasPainting) return;
+        canvasDrawWarm1 = requestAnimationFrame(() => {
+          canvasDrawWarm1 = 0;
+          canvasDrawWarm2 = requestAnimationFrame(() => {
+            canvasDrawWarm2 = 0;
+            if (!map) return;
+            runCanvasDrawFrame();
+          });
+        });
+      }
+
+      /**
+       * Repaint decoded / raster overlay in MapGL screen space. While the map reports motion
+       * (`!map.isIdle()`), keep scheduling frames. Also drain `canvasTailFrames` after each event
+       * so projection catches up when MapGL updates the matrix a frame late.
+       * Near close zoom, 3D mesh streaming makes `isIdle` flap — we keep painting a few extra
+       * "settle" frames and give `idle` a larger tail so overlays do not stop early.
+       */
+      function runCanvasDrawFrame() {
+        if (!map) {
+          canvasDrawRaf = 0;
+          return;
+        }
+        canvasPainting = true;
+        try {
+          resizeCanvases();
+          const mapEl = document.getElementById("map");
+          if (mapEl) void mapEl.offsetWidth;
+
+          syncProjectCanvasOffset();
+          drawRasterUnderlay();
+          drawCanvasLayers();
+        } finally {
+          canvasPainting = false;
+        }
+
+        let engineMoving = false;
+        try {
+          engineMoving = typeof map.isIdle === "function" && !map.isIdle();
+        } catch (_) {
+          engineMoving = false;
+        }
+
+        if (engineMoving) {
+          canvasTailFrames = Math.max(canvasTailFrames, 8);
+          canvasMapIdleStreak = 0;
+        } else if (overlayHeavyDetailZoom()) {
+          canvasMapIdleStreak += 1;
+        } else {
+          canvasMapIdleStreak = 0;
+        }
+
+        const settleFrames = overlayHeavyDetailZoom() ? 8 : 0;
+        const holdHeavySettle =
+          overlayHeavyDetailZoom() && !engineMoving && canvasMapIdleStreak < settleFrames;
+
+        const keepGoing = engineMoving || canvasTailFrames > 0 || holdHeavySettle;
+        if (canvasTailFrames > 0) {
+          canvasTailFrames -= 1;
+        }
+
+        if (keepGoing) {
+          canvasDrawRaf = requestAnimationFrame(runCanvasDrawFrame);
+        } else {
+          canvasDrawRaf = 0;
+        }
+      }
+
+      function syncRasterUnderlayDisplayMode() {
+        const stage = document.getElementById("map-stage");
+        if (!stage) return;
+        const pngOnly = Boolean(ui.rasterReplacesMap?.checked) && rasterImages.size > 0;
+        stage.classList.toggle("raster-underlay-replaces-map", pngOnly);
+      }
+
+      function resetRasterUnderlay() {
+        rasterUnderlay = null;
+        rasterImages = new Map();
+        hasRasterManifest = false;
+        document.getElementById("map-stage")?.classList.remove("has-raster-underlay");
+        syncRasterUnderlayDisplayMode();
+        scheduleCanvasDraw();
+      }
+
+      function tileXToLng(x, z) {
+        return (x / 2 ** z) * 360 - 180;
+      }
+
+      function tileYToLat(y, z) {
+        const n = Math.PI - (2 * Math.PI * y) / 2 ** z;
+        return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+      }
+
+      function rasterTileUrl(tile) {
+        try {
+          if (tile.path) return new URL(tile.path, new URL("raster-underlay/", decodedBaseUrl)).href;
+          if (tile.local_file) return new URL(tile.local_file, decodedBaseUrl).href;
+          return "";
+        } catch {
+          if (tile.local_file) return `${decodedBaseUrl.replace(/\/?$/, "/")}${tile.local_file}`;
+          return `${decodedBaseUrl.replace(/\/?$/, "/")}raster-underlay/${tile.path}`;
+        }
+      }
+
+      function loadRasterImage(tile) {
+        return new Promise((resolve) => {
+          const src = rasterTileUrl(tile);
+          if (!src) {
+            resolve(null);
+            return;
+          }
+          const img = new Image();
+          img.onload = () => resolve({ key: `${tile.z}/${tile.x}/${tile.y}`, img });
+          img.onerror = () => resolve(null);
+          img.src = src;
+        });
+      }
+
+      async function loadRasterUnderlay() {
+        resetRasterUnderlay();
+        try {
+          let response = await fetch(FILES.rasterManifest, { cache: "no-store" });
+          if (!response.ok) response = await fetch(FILES.rasterReference, { cache: "no-store" });
+          if (!response.ok) return false;
+          hasRasterManifest = true;
+          const manifest = await response.json();
+          const tiles = Array.isArray(manifest.tiles) ? manifest.tiles : [];
+          const loadedTiles = await Promise.all(tiles.map(loadRasterImage));
+          rasterImages = new Map(loadedTiles.filter(Boolean).map(({ key, img }) => [key, img]));
+          rasterUnderlay = { ...manifest, tiles };
+          document.getElementById("map-stage")?.classList.toggle("has-raster-underlay", rasterImages.size > 0);
+          syncRasterUnderlayDisplayMode();
+          scheduleCanvasDraw();
+          return rasterImages.size > 0;
+        } catch (_) {
+          resetRasterUnderlay();
+          return false;
+        }
+      }
+
+      async function ensureRasterUnderlay() {
+        let loadedUnderlay = await loadRasterUnderlay();
+        if (loadedUnderlay) return true;
+        if (
+          !window.electronAPI ||
+          typeof window.electronAPI.generateRasterUnderlay !== "function"
+        ) {
+          return false;
+        }
+        const decodedInput = (ui.decodedFolderPath && ui.decodedFolderPath.value.trim()) || decodedBaseUrl;
+        if (!decodedInput) return false;
+        ui.notice.textContent = "PNG подложки нет, догенерирую raster-underlay для выбранной decoded-папки…";
+        const result = await window.electronAPI.generateRasterUnderlay(decodedInput);
+        if (!result || !result.ok) {
+          ui.notice.textContent = `PNG подложка не создана: ${(result && result.error) || "ошибка"}`;
+          return false;
+        }
+        loadedUnderlay = await loadRasterUnderlay();
+        return loadedUnderlay;
+      }
+
+      /**
+       * Map a triangular region of an image to a screen triangle (CSS px). Required when the map
+       * uses pitch/rotation: each Mercator tile projects to a general quad, not an axis-aligned rect.
+       */
+      function triangleLooksDrawable(d0, d1, d2, rect) {
+        if (
+          !drawableCanvasPoint(d0, rect) ||
+          !drawableCanvasPoint(d1, rect) ||
+          !drawableCanvasPoint(d2, rect)
+        ) {
+          return false;
+        }
+        return (
+          projectedSegmentLooksValid(d0, d1, rect) ||
+          projectedSegmentLooksValid(d1, d2, rect) ||
+          projectedSegmentLooksValid(d2, d0, rect)
+        );
+      }
+
+      function drawImageTriangleCss(ctx, img, dpr, s0, s1, s2, d0, d1, d2, rect) {
+        if (!triangleLooksDrawable(d0, d1, d2, rect)) return;
+        const sx0 = s0[0];
+        const sy0 = s0[1];
+        const sx1 = s1[0];
+        const sy1 = s1[1];
+        const sx2 = s2[0];
+        const sy2 = s2[1];
+        const dx0 = d0[0];
+        const dy0 = d0[1];
+        const dx1 = d1[0];
+        const dy1 = d1[1];
+        const dx2 = d2[0];
+        const dy2 = d2[1];
+        const sx1d = sx1 - sx0;
+        const sy1d = sy1 - sy0;
+        const sx2d = sx2 - sx0;
+        const sy2d = sy2 - sy0;
+        const dx1d = dx1 - dx0;
+        const dy1d = dy1 - dy0;
+        const dx2d = dx2 - dx0;
+        const dy2d = dy2 - dy0;
+        const det = sx1d * sy2d - sx2d * sy1d;
+        if (!Number.isFinite(det) || Math.abs(det) < 1e-12) return;
+        const a = (dx1d * sy2d - dx2d * sy1d) / det;
+        const c = (sx1d * dx2d - sx2d * dx1d) / det;
+        const b = (dy1d * sy2d - dy2d * sy1d) / det;
+        const d = (sx1d * dy2d - sx2d * dy1d) / det;
+        const e = dx0 - a * sx0 - c * sy0;
+        const f = dy0 - b * sx0 - d * sy0;
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.beginPath();
+        ctx.moveTo(dx0, dy0);
+        ctx.lineTo(dx1, dy1);
+        ctx.lineTo(dx2, dy2);
+        ctx.closePath();
+        ctx.clip();
+        ctx.setTransform(dpr * a, dpr * b, dpr * c, dpr * d, dpr * e, dpr * f);
+        ctx.drawImage(img, 0, 0);
+        ctx.restore();
+      }
+
+      /**
+       * Web Mercator tile footprint. X is linear in longitude, but Y is not linear in latitude;
+       * interpolate in tile space and convert each row back to lat.
+       */
+      function tileUvToLngLat(u, v, x, y, z) {
+        return [tileXToLng(x + u, z), tileYToLat(y + v, z)];
+      }
+
+      /** Degrees: pitch dominates; rotation slightly increases perspective error of the tile quad. */
+      function mapRasterViewTiltDeg() {
+        let pitch = 0;
+        let rotation = 0;
+        try {
+          if (map) {
+            if (typeof map.getPitch === "function") pitch = Math.abs(Number(map.getPitch()) || 0);
+            if (typeof map.getRotation === "function") rotation = Math.abs(Number(map.getRotation()) || 0);
+          }
+        } catch (_) {
+          /* ignore */
+        }
+        return Math.max(pitch, rotation * 0.15);
+      }
+
+      /**
+       * Full N×N tessellation looked correct but was extremely slow and showed grid seams (clip edges).
+       * Use a single quad when the view is nearly flat; with tilt, split only along v (latitude bands):
+       * O(strips) triangles per tile instead of O(strips²), max ~10 strips.
+       */
+      function rasterTileLatStripCount(nw, ne, sw, se) {
+        const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+        const mx = Math.max(dist(nw, ne), dist(ne, se), dist(se, sw), dist(sw, nw));
+        const tilt = mapRasterViewTiltDeg();
+        if (tilt < 5 && mx < 520) return 1;
+        const pxPerStrip = tilt > 18 ? 110 : 160;
+        return Math.max(2, Math.min(10, Math.ceil(mx / pxPerStrip)));
+      }
+
+      function drawRasterTilePlane(ctx, img, dpr, z, x, y, rect) {
+        const lng0 = tileXToLng(x, z);
+        const lng1 = tileXToLng(x + 1, z);
+        const lat0 = tileYToLat(y, z);
+        const lat1 = tileYToLat(y + 1, z);
+        const nw = projectPoint([lng0, lat0]);
+        const ne = projectPoint([lng1, lat0]);
+        const sw = projectPoint([lng0, lat1]);
+        const se = projectPoint([lng1, lat1]);
+        if (
+          !drawableCanvasPoint(nw, rect) &&
+          !drawableCanvasPoint(ne, rect) &&
+          !drawableCanvasPoint(sw, rect) &&
+          !drawableCanvasPoint(se, rect)
+        ) {
+          return;
+        }
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (w <= 0 || h <= 0) return;
+        const strips = rasterTileLatStripCount(nw, ne, sw, se);
+        const prevSmooth = ctx.imageSmoothingEnabled;
+        const prevQuality = ctx.imageSmoothingQuality;
+        ctx.imageSmoothingEnabled = true;
+
+        if (strips === 1) {
+          const sNW = [0, 0];
+          const sNE = [w, 0];
+          const sSE = [w, h];
+          const sSW = [0, h];
+          drawImageTriangleCss(ctx, img, dpr, sNW, sNE, sSW, nw, ne, sw, rect);
+          drawImageTriangleCss(ctx, img, dpr, sNE, sSE, sSW, ne, se, sw, rect);
+        } else {
+          for (let j = 0; j < strips; j++) {
+            const v0 = j / strips;
+            const v1 = (j + 1) / strips;
+            const ll00 = tileUvToLngLat(0, v0, x, y, z);
+            const ll10 = tileUvToLngLat(1, v0, x, y, z);
+            const ll01 = tileUvToLngLat(0, v1, x, y, z);
+            const ll11 = tileUvToLngLat(1, v1, x, y, z);
+            const p00 = projectPoint(ll00);
+            const p10 = projectPoint(ll10);
+            const p01 = projectPoint(ll01);
+            const p11 = projectPoint(ll11);
+            if (!p00 || !p10 || !p01 || !p11) continue;
+            const s00 = [0, v0 * h];
+            const s10 = [w, v0 * h];
+            const s01 = [0, v1 * h];
+            const s11 = [w, v1 * h];
+            drawImageTriangleCss(ctx, img, dpr, s00, s10, s01, p00, p10, p01, rect);
+            drawImageTriangleCss(ctx, img, dpr, s10, s11, s01, p10, p11, p01, rect);
+          }
+        }
+        ctx.imageSmoothingEnabled = prevSmooth;
+        if (typeof prevQuality === "string") ctx.imageSmoothingQuality = prevQuality;
+      }
+
+      function matchScratchCanvas(scratch, w, h) {
+        let c = scratch;
+        if (!c) c = document.createElement("canvas");
+        if (c.width !== w || c.height !== h) {
+          c.width = w;
+          c.height = h;
+        }
+        return c;
+      }
+
+      function drawRasterUnderlay() {
+        const canvas = underlayCanvas();
+        if (!canvas) return;
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const pixelW = canvas.width;
+        const pixelH = canvas.height;
+        rasterLayerScratch = matchScratchCanvas(rasterLayerScratch, pixelW, pixelH);
+        const sctx = rasterLayerScratch.getContext("2d");
+        sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        sctx.clearRect(0, 0, rect.width, rect.height);
+        sctx.fillStyle = "#20282a";
+        sctx.fillRect(0, 0, rect.width, rect.height);
+        if (map && rasterUnderlay && rasterImages.size) {
+          for (const tile of rasterUnderlay.tiles || []) {
+            const img = rasterImages.get(`${tile.z}/${tile.x}/${tile.y}`);
+            if (!img) continue;
+            drawRasterTilePlane(sctx, img, dpr, tile.z, tile.x, tile.y, rect);
+          }
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, pixelW, pixelH);
+        ctx.drawImage(rasterLayerScratch, 0, 0);
+      }
+
+      function projectPoint(coordinates) {
+        if (!map || !Array.isArray(coordinates) || coordinates.length < 2) return null;
+        try {
+          const point = map.project(coordinates);
+          if (!point) return null;
+          let x;
+          let y;
+          if (Array.isArray(point)) {
+            x = point[0];
+            y = point[1];
+          } else {
+            x = point.x;
+            y = point.y;
+          }
+          x += projectCanvasOffsetDx;
+          y += projectCanvasOffsetDy;
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+          return [x, y];
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function drawableCanvasPoint(p, rect) {
+        if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return false;
+        const maxDim = Math.max(rect.width || 1, rect.height || 1);
+        const margin = Math.max(1200, maxDim * 2.5);
+        return (
+          p[0] >= -margin &&
+          p[0] <= rect.width + margin &&
+          p[1] >= -margin &&
+          p[1] <= rect.height + margin
+        );
+      }
+
+      function projectedSegmentLooksValid(prev, next, rect) {
+        if (!prev || !next) return false;
+        const maxDim = Math.max(rect.width || 1, rect.height || 1);
+        const maxSegment = Math.max(1800, maxDim * 2.25);
+        return Math.hypot(next[0] - prev[0], next[1] - prev[1]) <= maxSegment;
+      }
+
+      function canvasFeatureCollections(name, geojson) {
+        const limit = featureLimitForLayer(name);
+        return (geojson.features || [])
+          .filter((feature) => feature.geometry && Array.isArray(feature.geometry.coordinates))
+          .slice(0, limit);
+      }
+
+      function drawPath(ctx, geometry, rect) {
+        const type = geometry?.type;
+        const coords = geometry?.coordinates;
+        let segmentCount = 0;
+        const line = (points) => {
+          if (!Array.isArray(points) || points.length < 2) return;
+          let started = false;
+          let prev = null;
+          for (const coord of points) {
+            const p = projectPoint(coord);
+            if (!drawableCanvasPoint(p, rect)) {
+              started = false;
+              prev = null;
+              continue;
+            }
+            if (!started) {
+              ctx.moveTo(p[0], p[1]);
+              started = true;
+            } else {
+              if (!projectedSegmentLooksValid(prev, p, rect)) {
+                ctx.moveTo(p[0], p[1]);
+                prev = p;
+                continue;
+              }
+              ctx.lineTo(p[0], p[1]);
+              segmentCount += 1;
+            }
+            prev = p;
+          }
+        };
+        if (type === "LineString") line(coords);
+        else if (type === "MultiLineString") coords.forEach(line);
+        else if (type === "Polygon") coords.forEach(line);
+        else if (type === "MultiPolygon") coords.forEach((poly) => poly.forEach(line));
+        return segmentCount > 0;
+      }
+
+      function drawPoint(ctx, name, feature, color, rect) {
+        const p = projectPoint(feature.geometry.coordinates);
+        if (!drawableCanvasPoint(p, rect)) return;
+        const size = name === "modelInstances" ? 5 : name === "ald" ? 3 : 4;
+        ctx.beginPath();
+        if (name === "modelInstances") {
+          ctx.rect(p[0] - size, p[1] - size, size * 2, size * 2);
+        } else {
+          ctx.arc(p[0], p[1], size, 0, Math.PI * 2);
+        }
+        ctx.fillStyle = color;
+        ctx.globalAlpha = name === "ald" ? 0.55 : 0.9;
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      function drawFeatureOnCanvas(ctx, name, feature, rect) {
+        const geometry = feature.geometry;
+        const color = featureColor(name, feature) || colors[name] || "#ffffff";
+        if (geometry.type === "Point") {
+          drawPoint(ctx, name, feature, color, rect);
+          return;
+        }
+        ctx.beginPath();
+        if (!drawPath(ctx, geometry, rect)) return;
+        if (geometry.type.includes("Polygon")) {
+          ctx.fillStyle = hexToRgba(color, 0.94);
+          ctx.fill("evenodd");
+        } else {
+          const trafficAlpha =
+            feature.properties?.confidence === "lane_direction_marking" ? 0.86 : 0.34;
+          ctx.strokeStyle = hexToRgba(
+            color,
+            name === "trafficLines" ? trafficAlpha : name === "road" || name === "walkway" ? 0.92 : 0.78,
+          );
+          ctx.lineWidth =
+            name === "road" ? 2.4 : name === "trafficLines" ? 1.1 : name === "rail" || name === "immersiveLine" ? 2 : 1.4;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.stroke();
+        }
+      }
+
+      function drawCanvasLayers() {
+        const canvas = decodedCanvas();
+        if (!canvas || !map) return;
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const pixelW = canvas.width;
+        const pixelH = canvas.height;
+        decodedLayerScratch = matchScratchCanvas(decodedLayerScratch, pixelW, pixelH);
+        const sctx = decodedLayerScratch.getContext("2d");
+        sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        sctx.clearRect(0, 0, rect.width, rect.height);
+        for (const name of [...RENDER_ORDER, "exact"]) {
+          const entry = canvasLayerData[name];
+          if (!entry) continue;
+          for (const feature of entry.features) drawFeatureOnCanvas(sctx, name, feature, rect);
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, pixelW, pixelH);
+        ctx.drawImage(decodedLayerScratch, 0, 0);
+      }
+
+      async function renderCanvasLayer(name) {
+        clearLayer(name);
+        if (!ui.checks[name]?.checked || !map) return;
+        const geojson = geoJsonForViewerLayer(name, await loadGeoJson(name));
+        let features = canvasFeatureCollections(name, geojson);
+        if (name === "modelPoint") {
+          try {
+            const assets = await loadGeoJson("modelAssets");
+            const unresolved = ((assets && assets.unresolved) || [])
+              .map((row) => ({
+                type: "Feature",
+                geometry: { type: "Point", coordinates: row.coordinates || [] },
+                properties: { db_sublayer: row.db_sublayer, reason: row.reason, layerFile: row.layerFile },
+              }))
+              .filter((f) => f.geometry.coordinates.length >= 2);
+            features = features.concat(unresolved).slice(0, featureLimitForLayer(name));
+          } catch (_) {
+            /* optional */
+          }
+        }
+        canvasLayerData[name] = { features };
+        overlayHandles[name] = {
+          featureCount: features.length,
+          cleanup: () => {
+            delete canvasLayerData[name];
+            scheduleCanvasDraw();
+          },
+        };
+        if (!ui.features.textContent.trim() && features[0]) showFeature(features[0]);
+        scheduleCanvasDraw();
+      }
+
+      function activeLayerCount() {
+        return activeLayerNames().length + (ui.sublayer.value ? 1 : 0);
+      }
+
+      function featureLimitForLayer(name) {
+        const active = activeLayerCount();
+        const heavy = active > 12;
+        if (name === "building") return heavy ? 2800 : 8000;
+        if (name === "roadOutline") return heavy ? 1800 : 6000;
+        if (name === "roadMarksFinal") return 15000;
+        if (name === "trafficLines") return heavy ? 2600 : 9000;
+        if (name === "greenRoadbedArea") return 25000;
+        if (name === "flowerbedArea" || name === "forestArea") return heavy ? 12000 : 18000;
+        if (name === "roadShape") return heavy ? 2600 : 8000;
+        if (name === "tileArea" || name === "pedestrianArea" || name === "immersiveAreaOther") return heavy ? 2200 : 8000;
+        if (name === "walkwaySurface" || name.endsWith("Area")) return heavy ? 2400 : 8000;
+        if (name === "tree" || name === "bush" || name === "poiPoint" || name === "modelInstances") return heavy ? 1800 : 6000;
+        if (name === "ald") return heavy ? 1600 : 4000;
+        if (name === "rawAll") return heavy ? 5000 : 12000;
+        if (name === "area") return heavy ? 1800 : 5000;
+        if (name === "point" || name === "other") return heavy ? 3000 : 9000;
+        return heavy ? 2200 : 6000;
+      }
+
+      function renderGeoFeatureLayers(mapLabel, featuresInput, decorateFeature) {
+        const lib = mapglRuntime();
+        if (!map || !lib || typeof lib.GeoJsonSource !== "function" || typeof map.addLayer !== "function") {
+          return null;
+        }
+        const flattened = flattenGeoFeatures(featuresInput);
+        const decorated = flattened.map((f) => decorateFeature(f));
+        const { points, lines, polygons } = splitGeoFeaturesByGeometry(decorated);
+        const pointsOk = !points.length || ensureViewerPointIcon(map);
+
+        const filterForTag = (tag) => ["match", ["sourceAttr", VIEWER_SOURCE_ATTR], [tag], true, false];
+
+        const layerIds = [];
+        const sources = [];
+        const ATTR = VIEWER_SOURCE_ATTR;
+        const safeLabel = String(mapLabel).replace(/[^a-zA-Z0-9_-]+/g, "_");
+        const runId = `${Date.now().toString(36)}_${viewerTagSeq++}`;
+
+        const addFc = (kind, fc, layerDef) => {
+          if (!fc.features.length) return;
+          const tag = `v_${safeLabel}_${kind}_${viewerTagSeq++}`;
+          const source = new lib.GeoJsonSource(map, {
+            data: fc,
+            attributes: { [ATTR]: tag },
+          });
+          sources.push(source);
+          const layer = {
+            id: layerDef.id,
+            type: layerDef.type,
+            filter: filterForTag(tag),
+            interactive: true,
+            style: layerDef.style,
+          };
+          map.addLayer(layer);
+          layerIds.push(layerDef.id);
+        };
+
+        addFc(
+          "poly",
+          { type: "FeatureCollection", features: polygons },
+          {
+            id: `viewer_fc_${safeLabel}_${runId}_poly`,
+            type: "polygon",
+            style: {
+              color: ["to-color", ["get", "__vc_fill"]],
+              strokeColor: ["to-color", ["get", "__vc_stroke"]],
+              strokeWidth: ["get", "__vc_strokeW"],
+            },
+          },
+        );
+
+        addFc(
+          "line",
+          { type: "FeatureCollection", features: lines },
+          {
+            id: `viewer_fc_${safeLabel}_${runId}_line`,
+            type: "line",
+            style: {
+              color: ["to-color", ["get", "__vc_line"]],
+              width: ["get", "__vc_width"],
+            },
+          },
+        );
+
+        let domMarkers = [];
+        if (points.length && pointsOk) {
+          addFc(
+            "pt",
+            { type: "FeatureCollection", features: points },
+            {
+              id: `viewer_fc_${safeLabel}_${runId}_pt`,
+              type: "point",
+              style: {
+                iconImage: VIEWER_POINT_ICON,
+                iconWidth: 9,
+                color: ["to-color", ["get", "__vc_iconColor"]],
+              },
+            },
+          );
+        } else if (points.length) {
+          domMarkers = points.slice(0, 2500).map(
+            (feature) =>
+              new lib.HtmlMarker(map, {
+                coordinates: feature.geometry.coordinates,
+                html: markerElement(mapLabel, feature),
+                anchor: [5, 5],
+                zIndex: 85,
+                interactive: true,
+              }),
+          );
+        }
+
+        const featureCount = polygons.length + lines.length + points.length;
+        const cleanup = () => {
+          for (const id of layerIds) removeStyleLayerSafe(map, id);
+          for (const src of sources) {
+            try {
+              src.destroy();
+            } catch (_) {
+              /* ignore */
+            }
+          }
+          for (const mk of domMarkers) {
+            try {
+              mk.destroy();
+            } catch (_) {
+              /* ignore */
+            }
+          }
+          domMarkers = [];
+        };
+
+        return { featureCount, cleanup };
+      }
+
+      function featureColor(name, feature) {
+        const category = feature.properties?.combined_source_category || feature.properties?.category;
+        if (name === "tileArea") {
+          const material = feature.properties?.surface_material;
+          if (material === "asphalt") return "#d8d5ca";
+          if (material === "sand") return "#eadfbd";
+          if (material === "gravel") return "#ddd8c9";
+          if (material === "wood") return "#d7bd91";
+          if (material === "ground") return "#e4dfcf";
+          if (material === "island") return "#ded8c8";
+          return colors.tileArea;
+        }
+        if (name === "roadShape") {
+          if (category === "parkingArea") return "#94a3b8";
+          if (category === "immersiveRoad") return "#64748b";
+          if (category === "roadSurface") return "#7c8794";
+        }
+        if (name === "roadOutline") return colors.roadOutline;
+        if (name === "trafficLines") {
+          if (feature.properties?.confidence === "lane_direction_turn_connector") return "#ff2d55";
+          if (feature.properties?.confidence !== "lane_direction_marking") return "#64748b";
+          const turns = feature.properties?.allowed_turns || [];
+          if (turns.includes("left") || turns.includes("right")) return "#fb923c";
+          if (turns.includes("straight")) return "#f59e0b";
+          return colors.trafficLines;
+        }
+        if (name === "rawAll") return colors[category] || colors.rawAll;
+        return colors[name];
+      }
+
+      function pointFeatures(geojson) {
+        return (geojson.features || []).filter(
+          (feature) =>
+            feature.geometry &&
+            feature.geometry.type === "Point" &&
+            Array.isArray(feature.geometry.coordinates),
+        );
+      }
+
+      function lineFeatures(geojson) {
+        return (geojson.features || []).filter(
+          (feature) =>
+            feature.geometry &&
+            (feature.geometry.type === "LineString" || feature.geometry.type === "Polygon") &&
+            Array.isArray(feature.geometry.coordinates),
+        );
+      }
+
+      async function renderLayer(name) {
+        if (!VIEWER_USE_GEOJSON_BATCH) {
+          await renderCanvasLayer(name);
+          return;
+        }
+        clearLayer(name);
+        if (!ui.checks[name].checked || !map) return;
+
+        const geojson = geoJsonForViewerLayer(name, await loadGeoJson(name));
+        // For unresolved 3D model points, also show entries from 2gis-model-assets.json
+        if (name === "modelPoint") {
+          try {
+            const assets = await loadGeoJson("modelAssets");
+            const unresolved = (assets && assets.unresolved) || [];
+            const unresolvedFeatures = unresolved
+              .map((row) => ({
+                type: "Feature",
+                geometry: { type: "Point", coordinates: row.coordinates || [] },
+                properties: { db_sublayer: row.db_sublayer, reason: row.reason, layerFile: row.layerFile },
+              }))
+              .filter((f) => f.geometry && Array.isArray(f.geometry.coordinates) && f.geometry.coordinates.length >= 2);
+            // merge unresolved into geojson.features for rendering below
+            geojson.features = (geojson.features || []).concat(unresolvedFeatures);
+          } catch (e) {
+            console.warn("Failed to load model assets for unresolved points", e);
+          }
+        }
+        if (
+          [
+            "road",
+            "roadOutline",
+            "trafficLines",
+            "rail",
+            "walkway",
+            "walkwaySurface",
+            "tileArea",
+            "pedestrianArea",
+            "roadShape",
+            "immersiveRoad",
+            "immersivePedestrianArea",
+            "immersiveAreaOther",
+            "roadMarksFinal",
+            "pedestrianOverpass",
+            "pedestrianUnderpass",
+            "underpassArea",
+            "building",
+            "flowerbedArea",
+            "forestArea",
+            "greenRoadbedArea",
+            "waterArea",
+            "shoreArea",
+            "looseBuildingArea",
+            "sportArea",
+            "bridgeArea",
+            "kioskArea",
+            "rawAll",
+            "area",
+            "point",
+            "other",
+            "tree",
+            "bush",
+            "streetFurniture",
+            "lightingPoint",
+            "trafficControlPoint",
+            "parkingPoint",
+            "transportStopPoint",
+            "poiPoint",
+            "sightPoint",
+            "fountainPoint",
+            "monumentPoint",
+            "recreationPoint",
+            "modelPoint",
+            "modelInstances",
+          ].includes(name)
+        ) {
+          await renderCategory(name, geojson);
+          updateNotice();
+          return;
+        }
+        const features = pointFeatures(geojson);
+        const limit = featureLimitForLayer(name);
+        const lib = mapglRuntime();
+        if (VIEWER_USE_GEOJSON_BATCH && lib && typeof lib.GeoJsonSource === "function") {
+          const slice = features.slice(0, limit).map((feature) => ({
+            ...feature,
+            properties: {
+              ...(feature.properties || {}),
+              __vc_iconColor: colors[name] || "#ffffff",
+            },
+          }));
+          const bundle = renderGeoFeatureLayers(name, slice, (f) => f);
+          if (bundle) {
+            overlayHandles[name] = bundle;
+          }
+        } else {
+          const markers = features.slice(0, limit).map(
+            (feature) =>
+              new lib.HtmlMarker(map, {
+                coordinates: feature.geometry.coordinates,
+                html: markerElement(name, feature),
+                anchor: name === "ald" ? [4, 4] : [0, 24],
+                zIndex: name === "ald" ? 10 : 100,
+                interactive: true,
+              }),
+          );
+          overlayHandles[name] = {
+            featureCount: markers.length,
+            cleanup: () => markers.forEach((mk) => mk.destroy()),
+          };
+        }
+        if (!ui.features.textContent.trim() && features[0]) {
+          showFeature(features[0]);
+        }
+        updateNotice();
+      }
+
+      async function renderCategory(name, geojson) {
+        clearLayer(name);
+        const limit = featureLimitForLayer(name);
+        const features = (geojson.features || []).slice(0, limit);
+        const lib = mapglRuntime();
+        if (VIEWER_USE_GEOJSON_BATCH && lib && typeof lib.GeoJsonSource === "function") {
+          const bundle = renderGeoFeatureLayers(name, features, (f) => decorateCategoryFeature(name, f));
+          if (bundle) {
+            overlayHandles[name] = bundle;
+            if (!ui.features.textContent.trim() && features[0]) showFeature(features[0]);
+            updateNotice();
+            return;
+          }
+        }
+        if (!lib || typeof lib.Polyline !== "function") {
+          setNoticeHtml(
+            '<span class="viewer-line-warning">MapGL Polyline is not available in this build.</span>',
+          );
+          return;
+        }
+        const markers = features.map((feature) => {
+          if (feature.geometry.type === "Point") {
+            return new lib.HtmlMarker(map, {
+              coordinates: feature.geometry.coordinates,
+              html: markerElement(name, feature),
+              anchor: [5, 5],
+              zIndex: name === "tree" ? 90 : 85,
+              interactive: true,
+            });
+          }
+          const coordinates =
+            feature.geometry.type === "Polygon"
+              ? feature.geometry.coordinates[0]
+              : feature.geometry.coordinates;
+          if (feature.geometry.type === "Polygon" && typeof lib.Polygon === "function") {
+            const polygonColor = featureColor(name, feature);
+            const polygon = new lib.Polygon(map, {
+              coordinates: feature.geometry.coordinates,
+              color: polygonColor,
+              strokeColor: polygonColor,
+              strokeWidth: name === "roadShape" || name === "walkwaySurface" ? 1 : 0.8,
+              opacity:
+                name === "walkwaySurface"
+                  ? 0.82
+                  : name === "tileArea"
+                    ? 0.72
+                  : name === "roadShape"
+                    ? 0.5
+                    : 0.28,
+              interactive: true,
+            });
+            polygon.on?.("click", () => showFeature(feature));
+            return polygon;
+          }
+          const line = new lib.Polyline(map, {
+            coordinates,
+            color: colors[name],
+            width:
+              name === "building"
+                ? 1.5
+                : name === "area" ||
+                    name === "walkwaySurface" ||
+                    name === "tileArea" ||
+                    name === "pedestrianArea" ||
+                    name === "roadShape" ||
+                    name === "immersiveRoad" ||
+                    name === "immersiveArea" ||
+                    name.endsWith("Area")
+                  ? 1
+                  : 2.4,
+            opacity:
+              name === "area" ||
+              name === "walkwaySurface" ||
+              name === "tileArea" ||
+              name === "pedestrianArea" ||
+              name === "roadShape" ||
+              name === "immersiveRoad" ||
+              name === "immersiveArea" ||
+              name.endsWith("Area")
+                ? 0.55
+                : name === "building"
+                  ? 0.85
+                  : 0.86,
+          });
+          line.on?.("click", () => showFeature(feature));
+          return line;
+        });
+        overlayHandles[name] = {
+          featureCount: markers.length,
+          cleanup: () => markers.forEach((obj) => obj.destroy?.()),
+        };
+        if (!ui.features.textContent.trim() && features[0]) {
+          showFeature(features[0]);
+        }
+      }
+
+      async function renderExactSublayer() {
+        clearLayer("exact");
+        if (!map || !ui.sublayer.value) return;
+        const geojson = await loadGeoJson("all");
+        const features = (geojson.features || [])
+          .filter((feature) => featureSublayerKey(feature) === ui.sublayer.value)
+          .slice(0, 8000);
+        if (!VIEWER_USE_GEOJSON_BATCH) {
+          canvasLayerData.exact = { features };
+          overlayHandles.exact = {
+            featureCount: features.length,
+            cleanup: () => {
+              delete canvasLayerData.exact;
+              scheduleCanvasDraw();
+            },
+          };
+          if (features[0]) showFeature(features[0]);
+          scheduleCanvasDraw();
+          return;
+        }
+        const lib = mapglRuntime();
+        if (VIEWER_USE_GEOJSON_BATCH && lib && typeof lib.GeoJsonSource === "function") {
+          const bundle = renderGeoFeatureLayers("exact", features, decorateExactFeature);
+          if (bundle) {
+            overlayHandles.exact = bundle;
+          }
+        } else {
+          const markers = features.map((feature) => {
+            if (feature.geometry.type === "Point") {
+              return new lib.HtmlMarker(map, {
+                coordinates: feature.geometry.coordinates,
+                html: markerElement("exact", feature),
+                anchor: [5, 5],
+                zIndex: 120,
+                interactive: true,
+              });
+            }
+            const coordinates =
+              feature.geometry.type === "Polygon"
+                ? feature.geometry.coordinates[0]
+                : feature.geometry.coordinates;
+            const line = new lib.Polyline(map, {
+              coordinates,
+              color: colors.exact,
+              width: 3,
+              opacity: 0.92,
+            });
+            line.on?.("click", () => showFeature(feature));
+            return line;
+          });
+          overlayHandles.exact = {
+            featureCount: markers.length,
+            cleanup: () => markers.forEach((obj) => obj.destroy?.()),
+          };
+        }
+        if (features[0]) showFeature(features[0]);
+        updateNotice();
+      }
+
+      function updateNotice() {
+        const rasterText = rasterImages.size
+          ? `, raster ${rasterImages.size} PNG`
+          : hasRasterManifest
+            ? ", raster manifest loaded but no PNG rendered"
+            : ", no PNG underlay";
+        setNoticeText(
+          `${ui.decodedFolderPath.value || decodedBaseUrl} | roads ${count("road")}, rails ${count("rail")}, walkways ${count("walkway")}, buildings ${count("building")}, ` +
+            `path fill ${count("walkwaySurface")}, tile/plaza ${count("tileArea")}, pedestrian areas ${count("pedestrianArea")}, immersive roads ${count("immersiveRoad")}, road marks ${count("roadMarksFinal")}, ` +
+            `traffic lines ${count("trafficLines")}, 2GIS models ${count("modelInstances")}, ` +
+            `road edges ${count("roadOutline")}, road/parking fill ${count("roadShape")}, lawns ${count("flowerbedArea")}, forest ${count("forestArea")}, green-flat ${count("greenRoadbedArea")}, water ${count("waterArea")}, shore ${count("shoreArea")}, bridges ${count("bridgeArea")}, underpasses ${count("underpassArea")}, ped-over ${count("pedestrianOverpass")}, ped-under ${count("pedestrianUnderpass")}, kiosks ${count("kioskArea")}, imm-peds ${count("immersivePedestrianArea")}, imm-other ${count("immersiveAreaOther")}, furniture ${count("streetFurniture")}, traffic ${count("trafficControlPoint")}, poi ${count("poiPoint")}, fountains ${count("fountainPoint")}, monuments ${count("monumentPoint")}, ` +
+            `raw ${count("rawAll")}, generic areas ${count("area")}, generic points ${count("point")}, generic lines ${count("other")}, trees ${count("tree")}, bushes ${count("bush")}, exact ${count("exact")}, ALD ${count("ald")}${rasterText}`,
+        );
+      }
+
+      const RENDER_ORDER = [
+        "ald",
+        "building",
+        "road",
+        "roadOutline",
+        "trafficLines",
+        "rail",
+        "walkway",
+        "walkwaySurface",
+        "tileArea",
+        "pedestrianArea",
+        "roadShape",
+        "immersiveRoad",
+        "immersiveAreaOther",
+        "immersivePedestrianArea",
+        "underpassArea",
+        "pedestrianUnderpass",
+        "pedestrianOverpass",
+        "roadMarksFinal",
+        "flowerbedArea",
+        "forestArea",
+        "greenRoadbedArea",
+        "waterArea",
+        "shoreArea",
+        "looseBuildingArea",
+        "sportArea",
+        "bridgeArea",
+        "kioskArea",
+        "rawAll",
+        "area",
+        "point",
+        "other",
+        "streetFurniture",
+        "lightingPoint",
+        "trafficControlPoint",
+        "parkingPoint",
+        "transportStopPoint",
+        "poiPoint",
+        "sightPoint",
+        "fountainPoint",
+        "monumentPoint",
+        "recreationPoint",
+        "modelPoint",
+        "modelInstances",
+        "bush",
+        "tree",
+      ];
+
+      async function renderOneLayer(name) {
+        const generation = ++renderGeneration;
+        await settleViewportForProjection();
+        await renderLayer(name);
+        await nextFrame();
+        if (generation === renderGeneration) updateNotice();
+        if (generation === renderGeneration) {
+          scheduleMapResizeAfterLayer();
+        }
+      }
+
+      async function renderAll() {
+        const generation = ++renderGeneration;
+        await settleViewportForProjection();
+        const active = new Set(activeLayerNames());
+        for (const name of Object.keys(overlayHandles)) {
+          if (name !== "exact" && !active.has(name)) clearLayer(name);
+        }
+        for (const name of RENDER_ORDER) {
+          if (generation !== renderGeneration) return;
+          if (!active.has(name)) continue;
+          setNoticeText(`Rendering ${name}...`);
+          await renderLayer(name);
+          await nextFrame();
+        }
+        if (generation !== renderGeneration) return;
+        await renderExactSublayer();
+        updateNotice();
+        if (generation === renderGeneration) {
+          scheduleMapResizeAfterLayer();
+        }
+      }
+
+      function getMapglGlobal() {
+        if (typeof mapgl !== "undefined" && mapgl && typeof mapgl.Map === "function") return mapgl;
+        if (typeof window !== "undefined" && window.mapgl && typeof window.mapgl.Map === "function") {
+          return window.mapgl;
+        }
+        return null;
+      }
+
+      function mapglRuntime() {
+        return mapglApi || getMapglGlobal();
+      }
+
+      function waitForMapgl(maxMs) {
+        const cap = typeof maxMs === "number" && maxMs > 0 ? maxMs : 90000;
+        const t0 = Date.now();
+        return new Promise((resolve, reject) => {
+          function tick() {
+            const lib = getMapglGlobal();
+            if (lib) {
+              resolve(lib);
+              return;
+            }
+            if (typeof window !== "undefined" && window.__mapglScriptLoadFailed) {
+              reject(new Error("MapGL script failed to load from CDN."));
+              return;
+            }
+            if (Date.now() - t0 > cap) {
+              reject(new Error("MapGL load timeout."));
+              return;
+            }
+            setTimeout(tick, 30);
+          }
+          tick();
+        });
+      }
+
+      ui.init.addEventListener("click", async () => {
+        ui.init.disabled = true;
+        try {
+        const key = ui.key.value.trim();
+        if (!key) {
+          ui.key.focus();
+          ui.notice.textContent = "Укажите ключ MapGL.";
+          return;
+        }
+
+        if (map) {
+          detachViewerMapClick();
+          unbindCanvasFromMap();
+          for (const k of Object.keys(overlayHandles)) {
+            clearLayer(k);
+          }
+          disposeViewerPointIcon(map);
+          map.destroy();
+          map = null;
+        }
+        overlayHandles = {};
+        canvasLayerData = {};
+        resetRasterUnderlay();
+        ui.notice.textContent = "Загрузка…";
+
+        const jsonToDecode = sourceMode === "capture" ? (ui.decodeJsonPath.value || "").trim() : "";
+        if (jsonToDecode && window.electronAPI && typeof window.electronAPI.decodeCaptureJson === "function") {
+          try {
+            resetDecodeProgress("Preparing capture decode");
+            const dr = await window.electronAPI.decodeCaptureJson(jsonToDecode);
+            if (!dr || !dr.ok) {
+              ui.notice.textContent = `Декодирование: ${(dr && dr.error) || "ошибка"}`;
+              return;
+            }
+            ui.decodedFolderPath.value = dr.decodedDir;
+            localStorage.setItem(LS_DECODED_FOLDER, dr.decodedDir);
+            await applyDecodedBaseFromUserPath(dr.decodedDir);
+            ui.notice.textContent = dr.rofl ? "Декодировано (ROFL)." : "Декодировано.";
+          } catch (err) {
+            ui.notice.textContent = `Декодирование: ${err.message || err}`;
+            return;
+          }
+        } else {
+          if (sourceMode === "capture" && jsonToDecode && !window.electronAPI?.decodeCaptureJson) {
+            ui.notice.textContent = "Capture JSON decode is only available in the desktop app.";
+            return;
+          }
+          const folder = (ui.decodedFolderPath && ui.decodedFolderPath.value.trim()) || "";
+          if (folder) {
+            await applyDecodedBaseFromUserPath(folder);
+          } else {
+            await resolveLatestDecodedDir();
+          }
+        }
+
+        hideDecodeProgress();
+
+        let lib;
+        try {
+          lib = await waitForMapgl(90000);
+          mapglApi = lib;
+        } catch (err) {
+          ui.notice.textContent = `MapGL: ${err.message || err}`;
+          return;
+        }
+
+        try {
+          const center = readCoordinates(ui.coords);
+          map = new lib.Map("map", {
+            key,
+            center,
+            zoom: 20,
+            pitch: 0,
+            rotation: 0,
+            zoomControl: false,
+            /* Keeps GL framebuffer in sync when the grid/flex layout changes (sidebar scroll, Electron chrome). */
+            enableTrackResize: true,
+            defaultBackgroundColor: "#20282a",
+          });
+        } catch (err) {
+          ui.notice.textContent = `MapGL init: ${err.message || err}`;
+          map = null;
+          return;
+        }
+        scheduleMapResizeAggressive();
+        if (typeof map.patchStyleState === "function") {
+          applyViewerMapStyleToMap();
+        }
+
+        try {
+          await waitForStyleLoad(map);
+        } catch (_) {
+          /* ignore */
+        }
+        ensureViewerPointIcon(map);
+        attachViewerMapClick();
+        bindCanvasToMap();
+        const hasRasterUnderlay = await ensureRasterUnderlay();
+        scheduleCanvasDraw();
+
+        try {
+          await loadSublayerOptions();
+          if (activeLayerNames().length || ui.sublayer.value) {
+            await renderAll();
+          } else {
+            updateNotice();
+          }
+          if (hasRasterUnderlay && ui.notice.textContent) {
+            setNoticeText(`${ui.notice.textContent} Raster underlay: ${rasterImages.size} PNG tiles.`);
+          }
+        } catch (err) {
+          ui.notice.textContent = `Viewer data: ${err.message || err}`;
+        }
+        } finally {
+          ui.init.disabled = false;
+        }
+      });
+
+      ui.backCapture.addEventListener("click", () => {
+        const target = new URL("index.html", window.location.href);
+        window.location.assign(target.href);
+      });
+
+      if (ui.hardResetCache) {
+        ui.hardResetCache.addEventListener("click", async () => {
+          if (typeof window.electronAPI === "undefined" || !window.electronAPI.hardResetSession) {
+            ui.notice.textContent = "Hard reset is only available in the desktop app.";
+            return;
+          }
+          if (
+            !confirm(
+              "Очистить кэш MapGL (HTTP cache, Service Worker, Cache Storage) и перезагрузить страницу?\n\nlocalStorage не трогаем.",
+            )
+          ) {
+            return;
+          }
+          ui.hardResetCache.disabled = true;
+          ui.notice.textContent = "Очистка кэша…";
+          try {
+            const result = await window.electronAPI.hardResetSession();
+            if (!result || !result.ok) {
+              ui.notice.textContent = `Сброс не удался: ${(result && result.error) || "unknown"}`;
+              ui.hardResetCache.disabled = false;
+            }
+          } catch (err) {
+            ui.notice.textContent = `Сброс не удался: ${err.message || err}`;
+            ui.hardResetCache.disabled = false;
+          }
+        });
+      }
+
+      Object.values(ui.checks).forEach((checkbox) => {
+        checkbox.addEventListener("change", () => {
+          const entry = Object.entries(ui.checks).find(([, item]) => item === checkbox);
+          if (!entry) {
+            void renderAll();
+            return;
+          }
+          void renderOneLayer(entry[0]);
+        });
+      });
+
+      ui.sublayer.addEventListener("change", () => {
+        renderGeneration += 1;
+        void (async () => {
+          await settleViewportForProjection();
+          await renderExactSublayer();
+          scheduleMapResize();
+        })();
+      });
+      ui.clearSublayer.addEventListener("click", () => {
+        ui.sublayer.value = "";
+        renderGeneration += 1;
+        clearLayer("exact");
+        updateNotice();
+      });
+
+      ui.selectAllLayers.addEventListener("click", () => {
+        ui.checks.ald.checked = true;
+        ui.checks.road.checked = true;
+        ui.checks.roadOutline.checked = true;
+        ui.checks.trafficLines.checked = true;
+        ui.checks.rail.checked = true;
+        ui.checks.walkway.checked = true;
+        ui.checks.walkwaySurface.checked = true;
+        ui.checks.tileArea.checked = true;
+        ui.checks.pedestrianArea.checked = true;
+        ui.checks.roadShape.checked = true;
+        ui.checks.immersiveRoad.checked = true;
+        ui.checks.immersivePedestrianArea.checked = true;
+        ui.checks.immersiveAreaOther.checked = true;
+        ui.checks.roadMarksFinal.checked = true;
+        ui.checks.pedestrianOverpass.checked = true;
+        ui.checks.pedestrianUnderpass.checked = true;
+        ui.checks.underpassArea.checked = true;
+        ui.checks.building.checked = true;
+        ui.checks.flowerbedArea.checked = true;
+        ui.checks.forestArea.checked = true;
+        ui.checks.greenRoadbedArea.checked = true;
+        ui.checks.waterArea.checked = true;
+        ui.checks.shoreArea.checked = true;
+        ui.checks.looseBuildingArea.checked = true;
+        ui.checks.sportArea.checked = true;
+        ui.checks.bridgeArea.checked = true;
+        ui.checks.kioskArea.checked = true;
+        ui.checks.rawAll.checked = true;
+        ui.checks.area.checked = true;
+        ui.checks.point.checked = true;
+        ui.checks.other.checked = true;
+        ui.checks.streetFurniture.checked = true;
+        ui.checks.lightingPoint.checked = true;
+        ui.checks.trafficControlPoint.checked = true;
+        ui.checks.parkingPoint.checked = true;
+        ui.checks.transportStopPoint.checked = true;
+        ui.checks.poiPoint.checked = true;
+        ui.checks.sightPoint.checked = true;
+        ui.checks.fountainPoint.checked = true;
+        ui.checks.monumentPoint.checked = true;
+        ui.checks.recreationPoint.checked = true;
+        ui.checks.modelPoint.checked = true;
+        ui.checks.modelInstances.checked = true;
+        ui.checks.tree.checked = true;
+        ui.checks.bush.checked = true;
+        renderAll();
+      });
+
+      ui.clearAllLayers.addEventListener("click", () => {
+        renderGeneration += 1;
+        Object.values(ui.checks).forEach((checkbox) => {
+          checkbox.checked = false;
+        });
+        for (const k of Object.keys(overlayHandles)) {
+          clearLayer(k);
+        }
+        scheduleMapResize();
+        updateNotice();
+      });
+
+      apiKeyReady.then(() => {
+        if (ui.key.value.trim()) {
+          ui.notice.textContent = "Viewer ready. Choose a capture JSON or decoded folder, then press Load Viewer.";
+        }
+      });
+    </script>
+    <script>
+      (function setupWindowsChrome() {
+        function run() {
+          const api = window.electronAPI;
+          if (!api || typeof api.getRuntimeInfo !== "function") return;
+
+          api.getRuntimeInfo().then(function (info) {
+            if (!info || !info.customChrome) return;
+            var root = document.getElementById("electron-chrome");
+            if (!root) return;
+            root.removeAttribute("hidden");
+            document.body.classList.add("has-electron-chrome");
+
+            var titleEl = document.getElementById("electron-chrome-title");
+            if (titleEl) {
+              titleEl.textContent = info.isDev ? "2GIS Viewer (dev)" : "2GIS Viewer";
+            }
+
+            root.querySelectorAll("[data-win]").forEach(function (btn) {
+              btn.addEventListener("click", function () {
+                api.windowControl(btn.getAttribute("data-win"));
+              });
+            });
+
+            var titlebar = root.querySelector(".electron-chrome__titlebar");
+            if (titlebar) {
+              titlebar.addEventListener("dblclick", function () {
+                api.windowControl("maximize");
+              });
+            }
+
+            root.querySelectorAll("[data-menu]").forEach(function (btn) {
+              btn.addEventListener("click", function () {
+                var r = btn.getBoundingClientRect();
+                var x = window.screenX + r.left;
+                var y = window.screenY + r.bottom;
+                api.menuPopup(btn.getAttribute("data-menu"), x, y);
+              });
+            });
+          });
+        }
+
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", run);
+        } else {
+          run();
+        }
+      })();
+    </script>
+  </body>
+</html>

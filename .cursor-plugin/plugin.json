@@ -1,0 +1,10 @@
+{
+  "name": "multi-chat-orchestrator",
+  "version": "0.1.0",
+  "description": "Local orchestration plugin for chained subagent workflows.",
+  "author": {
+    "name": "Local Workspace"
+  },
+  "agents": ".cursor/agents",
+  "commands": "commands"
+}

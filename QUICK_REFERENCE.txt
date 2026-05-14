@@ -1,0 +1,77 @@
+╔══════════════════════════════════════════════════════════════╗
+║         2GIS Capture - Quick Reference                        ║
+╚══════════════════════════════════════════════════════════════╝
+
+🚀 ЗАПУСК
+  npm start          # Обычный запуск
+  npm run dev        # Режим разработки (DevTools)
+  npm run build      # Собрать portable EXE
+
+🎯 CAPTURE PAGE
+  1. Введи API Key
+  2. Нажми "Initialize Map"
+  3. Двигай карту (захваты автоматически)
+  4. Смотри статистику
+  5. Нажми "Export Capture"
+
+📊 ЭКРАН
+  Левая панель (380px):
+    - 2GIS CAPTURE logo
+    - API Key input
+    - Coordinates display
+    - Initialize Map (зелёная)
+    - Open Viewer
+    - Export Capture
+    - Clear
+    - Immersive Roads indicator
+    - Stats: Total /vt /v2/ald metafile
+    - Log (пронумерованный)
+
+  Правая часть:
+    - Карта 2GIS
+    - Zoom controls (+/-)
+
+🏗️ АРХИТЕКТУРА
+  Electron App
+    ├── HTTP Proxy (8766) - перехват запросов
+    ├── IPC API - взаимодействие
+    ├── Native Addon - декодирование
+    └── File System - сохранение
+
+ СТРУКТУРА
+  electron/
+    ├── main.js          # Главный процесс
+    ── preload.js       # API для renderer
+  
+  tools/mapgl-capture/
+    ── index.html       # Capture Page UI
+  
+  native-addon/
+    └── src/             # C++ decoder
+
+⚡ ПРОКСИ
+  Порт: 8766
+  Перехватывает:
+    - /vt (vector tiles)
+    - /v2/ald (ald данные)
+    - /metafiles/ (metafile)
+
+🎨 ДИЗАЙН
+  Тема: Тёмная (#1a1d24)
+  Акцент: Зелёный (#00d4aa)
+  Шрифт: Inter, system-ui
+  Стиль: Современный, минималистичный
+
+💡 СОВЕТЫ
+  - Всё работает БЕЗ сервера
+  - Захваты автоматические при движении карты
+  - Декодирование через C++ addon (25x быстрее)
+  - Fallback на JavaScript если addon не найден
+
+ NEXT STEPS
+  ⏳ Viewer Page - жду дизайн
+  ⏳ Blender Addon - жду дизайн
+
+═══════════════════════════════════════════════════════════════
+  Готово! Приложение работает нативно!
+═══════════════════════════════════════════════════════════════

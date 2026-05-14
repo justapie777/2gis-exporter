@@ -1,0 +1,83 @@
+{
+  "name": "2gis-capture",
+  "version": "1.0.0",
+  "description": "2GIS MapGL Capture Desktop Application - Capture, Decode, View",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "node electron/start-with-version.js",
+    "start:dev": "node electron/start-with-version.js",
+    "dev": "cross-env NODE_ENV=development node electron/start-with-version.js",
+    "electron": "electron .",
+    "serve-mapgl": "npx --yes serve -l tcp://127.0.0.1:8765 --no-port-switching tools/mapgl-capture",
+    "inspect-dumps": "node tools/inspect-dumps.js",
+    "build": "electron-builder --win portable",
+    "rebuild": "node scripts/rebuild-dist.js",
+    "clean:dist": "node scripts/rebuild-dist.js --clean-only",
+    "build:installer": "electron-builder --win nsis",
+    "addon:build": "cd native-addon && node-gyp rebuild",
+    "addon:clean": "cd native-addon && node-gyp clean",
+    "postinstall": "electron-builder install-app-deps",
+    "clean": "node -e \"const fs=require('fs'); const p=require('path'); const dirs=['%APPDATA%\\\\mapgl-capture-app','%APPDATA%\\\\2gis-capture'].map(d=>p.join(process.env[d.split('\\\\')[0].replace('%','').toLowerCase()],d.split('\\\\')[1])); dirs.forEach(d=>{if(fs.existsSync(d)) fs.rmSync(d,{recursive:true,force:true})})\""
+  },
+  "keywords": [
+    "2gis",
+    "mapgl",
+    "capture",
+    "decoder",
+    "rofl",
+    "protobuf",
+    "blender",
+    "addon"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1",
+    "node-addon-api": "^7.0.0",
+    "node-gyp": "^10.0.1",
+    "cross-env": "^7.0.3"
+  },
+  "dependencies": {
+    "axios": "^1.6.0"
+  },
+  "build": {
+    "appId": "com.2gis.capture",
+    "productName": "2GIS Capture",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "**/*",
+      "!dist{,/**/*}",
+      "!tools/mapgl-capture/captures{,/**/*}",
+      "!tools/mapgl-capture/decoded{,/**/*}",
+      "!**/*.md",
+      "!Design MockUps{,/**/*}",
+      "!native-addon/build/**/obj{,/**/*}",
+      "!**/.git{,/**/*}"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "portable": {
+      "artifactName": "2GIS-Capture.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

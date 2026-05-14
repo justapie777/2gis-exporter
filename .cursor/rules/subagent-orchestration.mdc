@@ -1,0 +1,33 @@
+---
+description: Enforce strict subagent orchestration with role routing and go/no-go gates
+alwaysApply: true
+---
+
+# Subagent Orchestration
+
+Use this routing for non-trivial tasks:
+- `architect` -> define objective, plan, patch scope, and risks.
+- `research` -> only when facts are unclear or external/format behavior must be validated.
+- `coder` -> implement only inside approved patch scope.
+- `reviewer` -> always review before merge/sign-off.
+- `verifier` -> run final scope/correctness/risk check when changes are significant.
+
+## Go/No-Go Gates
+
+- **No-Go for coding** until scope is explicit (`Can change` / `Must not change`).
+- **No-Go for merge/sign-off** without reviewer verdict.
+- **No-Go for scope expansion** unless architect explicitly approves.
+- **No-Go for unrelated edits** at any stage.
+
+## Required Handoff Fields
+
+Every handoff between agents must include:
+- Objective
+- In-scope files
+- Out-of-scope files
+- Acceptance checks
+- Output format required from the next role
+
+## Default Chain
+
+`architect -> research (optional) -> coder -> reviewer -> verifier (optional)`

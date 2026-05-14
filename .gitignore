@@ -1,0 +1,110 @@
+# Dependencies
+node_modules/
+package-lock.json
+yarn.lock
+
+# Build outputs
+dist/
+dist-fresh-build/
+dist-fresh-*/
+dist-build-*/
+dist--was-locked-*/
+__stale_*/
+.electron-builder-out-*.json
+build-output-fresh.json
+build/Release/
+build/Debug/
+*.node
+out/
+
+# Generated data (user data, not source)
+tools/mapgl-capture/captures/
+tools/mapgl-capture/decoded/
+captures/
+decoded/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Temporary
+tmp/
+temp/
+*.tmp
+*.temp
+.cache/
+
+# 2GIS MapGL cached files (downloaded during map usage)
+*.js.map
+1721.*.js
+2280.*.js
+3306.*.js
+4998.*.js
+5408.*.js
+5774.*.js
+7344.*.js
+8499.*.js
+9259.*.js
+9858.*.js
+9943.*.js
+9953.*.js
+aiAgentObjectEntryPoint.*.js
+app.*.js
+core.*.js
+date-fns_ru.*.js
+entityTooltip.*.js
+favoritesMarkers.*.js
+friendsOnMapMarkers.*.js
+gdprCookieBanner.*.js
+infoTab.*.js
+jquery-1.3.2.*.js
+map3d.*.js
+mediaViewer.*.js
+rarity.*.js
+react.*.js
+redux.*.js
+storyViewer.*.js
+tUgcMarkers.*.js
+vendor.*.js
+*.bin
+
+# Temporary directories from 2GIS cache
+Yandex/
+afScript/
+clickstream/
+examples/
+
+# Testing
+coverage/
+.nyc_output/
+
+# Misc
+.eslintcache
+.stylelintcache
