@@ -68,15 +68,17 @@
 
       body {
         margin: 0;
-        min-height: 100vh;
+        min-height: 0;
         height: 100%;
+        overflow: hidden;
       }
 
       .shell {
         display: grid;
         grid-template-columns: minmax(340px, 380px) 1fr;
         grid-template-rows: 1fr;
-        min-height: 100vh;
+        height: 100vh;
+        min-height: 0;
       }
 
       .panel {
@@ -624,7 +626,7 @@
     <script>
       // === Cache Busting & Version Control ===
       (function() {
-        const BUILD_VERSION = '1778797327041';
+        const BUILD_VERSION = '1778803978111';
         const CURRENT_TIME = Date.now();
         
         console.log('════════════════════════════════════════════');
@@ -1047,6 +1049,17 @@
         </div>
 
         <div class="row" style="margin-top: 10px;">
+          <button
+            type="button"
+            id="open-original-site"
+            class="primary"
+            title="Load the real 2GIS website in this Electron window; use the Capture menu to save captured requests."
+          >
+            Open original 2GIS capture
+          </button>
+        </div>
+
+        <div class="row" style="margin-top: 10px;">
           <button id="export" class="secondary" disabled>Export Capture</button>
           <button id="clear" class="secondary">Clear</button>
         </div>
@@ -1217,6 +1230,7 @@
         coordsDisplay: document.getElementById("coords-display"),
         init: document.getElementById("init"),
         openViewer: document.getElementById("open-viewer"),
+        openOriginalSite: document.getElementById("open-original-site"),
         clear: document.getElementById("clear"),
         export: document.getElementById("export"),
         hardResetCache: document.getElementById("hard-reset-cache"),
@@ -1543,6 +1557,34 @@
         });
       }
 
+      async function loadLocalSiteStyle() {
+        const response = await fetch("./styles-c080bb6a.json", { cache: "no-store" });
+        if (!response.ok) throw new Error(`Style load failed: ${response.status}`);
+        const payload = await response.json();
+        return payload && payload.result ? payload.result : payload;
+      }
+
+      function buildMapOptions(key, center, stylePatch) {
+        return {
+          key,
+          center: center,
+          zoom: 20,
+          styleZoom: 20,
+          pitch: 0,
+          rotation: 0,
+          zoomControl: false,
+          graphicsPreset: stylePatch.graphicsPreset || "immersive",
+          trafficOn: Boolean(stylePatch.trafficOn),
+          styleState: {
+            ...stylePatch,
+            immersiveRoadsOn: true,
+            terrainEnabled: true,
+          },
+        };
+      }
+
+      let currentLocalStyleUrl = "";
+
       async function initMap(centerOverride) {
         const key = ui.key.value.trim();
         if (!key) {
@@ -1554,19 +1596,34 @@
         if (map) {
           map.destroy();
         }
+        if (currentLocalStyleUrl) {
+          URL.revokeObjectURL(currentLocalStyleUrl);
+          currentLocalStyleUrl = "";
+        }
 
         try {
           ui.notice.textContent = "Loading MapGL…";
           const lib = await waitForMapgl(90000);
           const center = centerOverride || readCoordinates();
-          map = new lib.Map("map", {
-            key,
-            center: center,
-            zoom: 20,
-            pitch: 0,
-            rotation: 0,
-            zoomControl: false,
-          });
+          const initialStyleState = readCaptureStyleStateFromUi();
+          const helpers = window.MapStyleStateHelpers;
+          const initialStylePatch = helpers ? helpers.toPatchStyleState(initialStyleState) : initialStyleState;
+          const mapOptions = buildMapOptions(key, center, initialStylePatch);
+          try {
+            const siteStyle = await loadLocalSiteStyle();
+            currentLocalStyleUrl = URL.createObjectURL(
+              new Blob([JSON.stringify(siteStyle)], { type: "application/json" }),
+            );
+            mapOptions.style = currentLocalStyleUrl;
+            mapOptions.styleOptions = {
+              iconPath: "https://disk.2gis.com/styles/assets/icons",
+              fontPath: "https://disk.2gis.com/styles/assets/fonts",
+              modelPath: "https://disk.2gis.com/styles/assets/models",
+            };
+          } catch (styleError) {
+            console.warn("Local 2GIS site style unavailable, using default MapGL style:", styleError);
+          }
+          map = new lib.Map("map", mapOptions);
           
           // Update coordinates display
           updateCoordsDisplay(center[0], center[1]);
@@ -1598,9 +1655,34 @@
       });
 
       ui.openViewer.addEventListener("click", () => {
+        if (window.electronAPI && typeof window.electronAPI.navigateMapglCapture === "function") {
+          void window.electronAPI.navigateMapglCapture("viewer");
+          return;
+        }
         const target = new URL("viewer.html", window.location.href);
         window.location.assign(target.href);
       });
+
+      if (ui.openOriginalSite) {
+        ui.openOriginalSite.addEventListener("click", async () => {
+          if (typeof window.electronAPI === "undefined" || !window.electronAPI.setCaptureMode) {
+            ui.notice.textContent = "Original site mode is available only in the desktop app.";
+            return;
+          }
+          ui.openOriginalSite.disabled = true;
+          ui.notice.textContent = "Opening original 2GIS site capture mode...";
+          try {
+            const result = await window.electronAPI.setCaptureMode("site");
+            if (!result || !result.ok) {
+              ui.notice.textContent = `Could not open original site: ${(result && result.error) || "unknown"}`;
+              ui.openOriginalSite.disabled = false;
+            }
+          } catch (err) {
+            ui.notice.textContent = `Could not open original site: ${err.message || err}`;
+            ui.openOriginalSite.disabled = false;
+          }
+        });
+      }
 
       ui.clear.addEventListener("click", async () => {
         if (typeof window.electronAPI !== 'undefined') {

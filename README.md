@@ -136,6 +136,14 @@ npm run build:installer
 
 **Результат:** `dist/2GIS Capture Setup.exe`
 
+### macOS (DMG и ZIP)
+
+```bash
+npm run build:mac
+```
+
+Сборка под **архитектуру текущего Mac** (без подписи Apple Developer). Артефакты: `dist/*.dmg` и `dist/*.zip`. Подробности: [BUILD.md](BUILD.md).
+
 ---
 
 ## Blender (аддон)
@@ -169,8 +177,8 @@ npm run build:installer
 - Visual Studio Build Tools (опционально, для native addon)
 
 ### Для использования:
-- Windows 10/11 (64-bit)
-- Ничего больше не нужно!
+- **Windows 10/11 (64-bit)** — готовый portable/installer из `npm run build` / `npm run build:installer`.
+- **macOS** — локальная сборка `npm run build:mac`; без нотаризации Gatekeeper может потребовать явное «Открыть» при первом запуске.
 
 ---
 

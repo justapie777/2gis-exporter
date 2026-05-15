@@ -70,9 +70,7 @@
    * Call after `patchStyleState` with the same style object that includes `mapSeason` (if any).
    */
   function applyDefaultSourceDataType(map, styleStateWithSeason) {
-    // By default do not force default source dt tokens; forcing `static,immersive_roads`
-    // can hide season-specific objects that are present on production 2GIS.
-    if (!styleStateWithSeason || styleStateWithSeason.forceDefaultSourceDataType !== true) return;
+    if (!styleStateWithSeason) return;
     const src = resolveMapDefaultSource(map);
     if (!src || typeof src.setDataType !== "function") return;
     src.setDataType(getDefaultSourceDataTypesForStyleState(styleStateWithSeason));

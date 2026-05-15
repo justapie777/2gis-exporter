@@ -39,11 +39,18 @@ const activeProxyUpstream = new Set();
 /** Set after proxy listens (dynamic port avoids EADDRINUSE from zombies / second process). */
 let activeProxyPort = null;
 let captureRedirectSession = null;
+let captureMode = process.env.DGIS_CAPTURE_MODE === 'local' ? 'local' : 'site';
+let siteDebuggerWebContents = null;
+const siteDebuggerRequests = new Map();
 
 /** Windows: frameless + in-page title & menu bar (mockup). Other OS: native frame + menu. */
 const USE_CUSTOM_CHROME = process.platform === 'win32';
 
 let appMenu = null;
+
+// The original 2GIS site may serve map assets through ddos-guard cert chains that Electron
+// rejects on some machines. This app is a dedicated capture shell, so allow those assets to load.
+app.commandLine.appendSwitch('ignore-certificate-errors');
 
 // --- UI shell: application menu ---
 function buildAppMenu() {
@@ -65,6 +72,37 @@ function buildAppMenu() {
   if (dev) {
     viewItems.push({ role: 'toggleDevTools', label: 'Toggle developer tools' });
   }
+  const captureItems = [
+    {
+      label: 'Open local API capture',
+      click() {
+        captureMode = 'local';
+        loadCurrentCaptureMode();
+      },
+    },
+    {
+      label: 'Open original 2GIS site',
+      click() {
+        captureMode = 'site';
+        loadCurrentCaptureMode();
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Clear captures',
+      click() {
+        clearCaptureStore();
+      },
+    },
+    {
+      label: 'Save captures…',
+      click(_item, focusedWindow) {
+        saveCapturesFromWindow(focusedWindow || mainWindow).catch((err) =>
+          console.error('Save captures failed:', err),
+        );
+      },
+    },
+  ];
   return Menu.buildFromTemplate([
     {
       label: 'File',
@@ -103,6 +141,10 @@ function buildAppMenu() {
       label: 'View',
       submenu: viewItems,
     },
+    {
+      label: 'Capture',
+      submenu: captureItems,
+    },
   ]);
 }
 
@@ -115,6 +157,66 @@ function isDev() {
   return !app.isPackaged || process.env.NODE_ENV === 'development';
 }
 
+function isAllowed2gisHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return (
+    host === '2gis.com' ||
+    host.endsWith('.2gis.com') ||
+    host === '2gis.ru' ||
+    host.endsWith('.2gis.ru') ||
+    host === 'urbi.ae' ||
+    host.endsWith('.urbi.ae')
+  );
+}
+
+function defaultOriginal2gisUrl() {
+  return process.env.DGIS_SITE_URL || 'https://2gis.ru/chelyabinsk?m=61.392198%2C55.16923%2F18';
+}
+
+function allowedCorsOrigin(origin) {
+  if (typeof origin !== 'string' || !origin) return null;
+  try {
+    const parsed = new URL(origin);
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && isAllowed2gisHost(parsed.hostname)) {
+      return parsed.origin;
+    }
+  } catch (_) {
+    /* ignore */
+  }
+  return null;
+}
+
+function withProxyCorsHeaders(headers, req) {
+  const out = { ...headers };
+  delete out['set-cookie'];
+  delete out['set-cookie2'];
+  const origin = allowedCorsOrigin(req.headers.origin);
+  if (origin) {
+    out['access-control-allow-origin'] = origin;
+    out['access-control-allow-credentials'] = 'true';
+    out['access-control-allow-methods'] = 'GET,POST,OPTIONS';
+    out['access-control-allow-headers'] =
+      req.headers['access-control-request-headers'] || 'content-type,range,x-requested-with';
+    out['access-control-expose-headers'] = 'content-length,content-type,content-encoding,etag,last-modified';
+    out.vary = out.vary ? `${out.vary}, Origin` : 'Origin';
+  }
+  return out;
+}
+
+app.on('certificate-error', (event, _webContents, url, _error, _certificate, callback) => {
+  try {
+    const parsed = new URL(url);
+    if (isAllowed2gisHost(parsed.hostname)) {
+      event.preventDefault();
+      callback(true);
+      return;
+    }
+  } catch (_) {
+    /* fall through */
+  }
+  callback(false);
+});
+
 // --- Shared: mapgl-capture root (UI loads HTML here; decode scripts run from here) ---
 function mapglCaptureRoot() {
   return path.join(__dirname, '..', 'tools', 'mapgl-capture');
@@ -122,6 +224,44 @@ function mapglCaptureRoot() {
 
 function indexHtmlPath() {
   return path.join(mapglCaptureRoot(), 'index.html');
+}
+
+function viewerHtmlPath() {
+  return path.join(mapglCaptureRoot(), 'viewer.html');
+}
+
+function localCaptureUrl() {
+  return `${pathToFileURL(indexHtmlPath()).href}?v=${encodeURIComponent(BUILD_VERSION)}&t=${Date.now()}`;
+}
+
+function localViewerUrl() {
+  return `${pathToFileURL(viewerHtmlPath()).href}?v=${encodeURIComponent(BUILD_VERSION)}&t=${Date.now()}`;
+}
+
+function loadCurrentCaptureMode() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (captureMode === 'site') {
+    const target = defaultOriginal2gisUrl();
+    console.log('Loading original 2GIS site:', target);
+    installSiteDebuggerCapture(mainWindow.webContents);
+    mainWindow.loadURL(target);
+    return;
+  }
+  uninstallSiteDebuggerCapture();
+  const indexPath = indexHtmlPath();
+  console.log('Loading index.html from:', indexPath);
+  mainWindow.loadURL(localCaptureUrl());
+}
+
+function install2gisCertificatePolicy(session) {
+  if (!session || typeof session.setCertificateVerifyProc !== 'function') return;
+  session.setCertificateVerifyProc((request, callback) => {
+    if (isAllowed2gisHost(request.hostname)) {
+      callback(0);
+      return;
+    }
+    callback(-3);
+  });
 }
 
 function settingsPath() {
@@ -337,14 +477,7 @@ function runDecodePipeline(captureJsonPath) {
     throw new Error(`extract-2gis-model-assets.js failed with exit ${r3.status}`);
   }
 
-  let rasterUnderlay = false;
-  try {
-    rasterUnderlay = runRasterUnderlay(decodedDir).rasterUnderlay;
-  } catch (err) {
-    console.warn(`Raster underlay skipped: ${err && err.message ? err.message : err}`);
-  }
-
-  return { decodedDir, rofl: true, models: true, rasterUnderlay };
+  return { decodedDir, rofl: true, models: true, rasterUnderlay: false };
 }
 
 async function runDecodePipelineAsync(captureJsonPath, sender) {
@@ -357,8 +490,7 @@ async function runDecodePipelineAsync(captureJsonPath, sender) {
     { id: 'decode-captures', label: 'Reading capture JSON', weight: 18 },
     { id: 'decode-rofl', label: 'Decoding ROFL vector tiles', weight: 42 },
     { id: 'traffic-lanes', label: 'Deriving traffic lines', weight: 12 },
-    { id: 'models', label: 'Resolving 2GIS models', weight: 16 },
-    { id: 'raster', label: 'Generating PNG underlay', weight: 12 },
+    { id: 'models', label: 'Resolving 2GIS models', weight: 28 },
   ];
   const totalWeight = steps.reduce((sum, step) => sum + step.weight, 0);
   let completedWeight = 0;
@@ -456,16 +588,6 @@ async function runDecodePipelineAsync(captureJsonPath, sender) {
   }
   finishStep(steps[3], (r3.stdout || '').split('\n').filter(Boolean).slice(-1)[0]);
 
-  let rasterUnderlay = false;
-  startStep(steps[4]);
-  try {
-    rasterUnderlay = (await runRasterUnderlayAsync(decodedDir)).rasterUnderlay;
-    finishStep(steps[4], rasterUnderlay ? 'PNG underlay ready' : 'PNG underlay not generated');
-  } catch (err) {
-    console.warn(`Raster underlay skipped: ${err && err.message ? err.message : err}`);
-    finishStep(steps[4], `PNG underlay skipped: ${err && err.message ? err.message : err}`);
-  }
-
   emitDecodeProgress(sender, {
     status: 'completed',
     stage: 'done',
@@ -474,7 +596,7 @@ async function runDecodePipelineAsync(captureJsonPath, sender) {
     decodedDir,
     steps,
   });
-  return { decodedDir, rofl: true, models: true, rasterUnderlay };
+  return { decodedDir, rofl: true, models: true, rasterUnderlay: false };
 }
 
 /** HTTP cache + SW + Cache Storage + shader; keeps localStorage (e.g. API key). */
@@ -533,11 +655,13 @@ function createWindow() {
   });
 
   const session = mainWindow.webContents.session;
+  install2gisCertificatePolicy(session);
   installCaptureRedirect(session);
+  let sessionReady = Promise.resolve();
   if (dev) {
-    session.clearCache().then(() => console.log('Session cache cleared (dev)'));
-    session
-      .clearStorageData({
+    sessionReady = Promise.all([
+      session.clearCache().then(() => console.log('Session cache cleared (dev)')),
+      session.clearStorageData({
         storages: [
           'appcache',
           'filesystem',
@@ -548,20 +672,17 @@ function createWindow() {
           'serviceworkers',
           'cachestorage',
         ],
-      })
-      .then(() => console.log('Session storage cleared (dev)'));
+      }).then(() => console.log('Session storage cleared (dev)')),
+    ]).catch((err) => console.error('Session reset failed (dev):', err));
   }
 
-  const indexPath = indexHtmlPath();
-  console.log('Loading index.html from:', indexPath);
   console.log('Packaged:', app.isPackaged, 'Dev:', dev, 'Build:', BUILD_VERSION);
 
-  const indexUrl = `${pathToFileURL(indexPath).href}?v=${encodeURIComponent(BUILD_VERSION)}&t=${Date.now()}`;
-  mainWindow.loadURL(indexUrl);
+  sessionReady.finally(() => loadCurrentCaptureMode());
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
-    if (dev) {
+    if (dev && captureMode === 'local') {
       setTimeout(() => {
         mainWindow.webContents.reloadIgnoringCache();
         console.log('Forced reload with cache bypass (dev)');
@@ -569,7 +690,7 @@ function createWindow() {
     }
   });
 
-  if (dev) {
+  if (dev && captureMode === 'local') {
     mainWindow.webContents.openDevTools({ mode: 'detach' });
   }
 
@@ -579,6 +700,7 @@ function createWindow() {
 }
 
 app.on('before-quit', () => {
+  uninstallSiteDebuggerCapture();
   uninstallCaptureRedirect();
   stopProxy();
 });
@@ -686,7 +808,7 @@ ipcMain.handle('decode-capture-json', async (event, payload) => {
 ipcMain.handle('generate-raster-underlay', async (_event, payload) => {
   const p = payload && payload.decodedDir;
   try {
-    const out = runRasterUnderlay(p);
+    const out = await runRasterUnderlayAsync(p);
     return { ok: true, decodedDir: out.decodedDir, rasterUnderlay: out.rasterUnderlay };
   } catch (err) {
     return { ok: false, error: err.message || String(err) };
@@ -771,7 +893,7 @@ function startProxy() {
           return;
         }
         const h = canonicalUrl.hostname;
-        if (canonicalUrl.protocol !== 'https:' || (!h.endsWith('.2gis.com') && h !== '2gis.com')) {
+        if (canonicalUrl.protocol !== 'https:' || !isAllowed2gisHost(h)) {
           if (!res.headersSent) {
             res.writeHead(403);
             res.end('Forbidden proxy target');
@@ -788,9 +910,16 @@ function startProxy() {
         canonicalUrl = new URL(upstreamPath, 'https://mapgl.2gis.com/');
       }
 
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, withProxyCorsHeaders({}, req));
+        res.end();
+        return;
+      }
+
       const forwardHeaders = { ...req.headers };
       delete forwardHeaders['x-dgis-proxy-target'];
       delete forwardHeaders['X-DGIS-Proxy-Target'];
+      delete forwardHeaders.origin;
       forwardHeaders.host = upstreamHostHeader;
 
       const options = {
@@ -798,6 +927,7 @@ function startProxy() {
         path: upstreamPath,
         method: req.method,
         headers: forwardHeaders,
+        rejectUnauthorized: !isAllowed2gisHost(upstreamHostname),
       };
 
       const proxyReq = https.request(options, (proxyRes) => {
@@ -805,7 +935,7 @@ function startProxy() {
           captureResponse(canonicalUrl, req.method, proxyRes);
         }
 
-        res.writeHead(proxyRes.statusCode, proxyRes.headers);
+        res.writeHead(proxyRes.statusCode, withProxyCorsHeaders(proxyRes.headers, req));
         proxyRes.pipe(res);
       });
 
@@ -925,7 +1055,7 @@ function shouldConsiderCaptureRedirect(details) {
   }
   if (url.protocol !== 'https:') return false;
   const host = url.hostname;
-  if (host !== '2gis.com' && !host.endsWith('.2gis.com')) return false;
+  if (!isAllowed2gisHost(host)) return false;
   if (shouldCapture(url)) return true;
   const rt = String((details && details.resourceType) || '').toLowerCase();
   if ((rt === 'xhr' || rt === 'xmlhttprequest' || rt === 'fetch') && shouldCaptureAuxiliaryTileXhr(url))
@@ -937,15 +1067,31 @@ function installCaptureRedirect(session) {
   if (!session || captureRedirectSession === session) return;
   uninstallCaptureRedirect();
   captureRedirectSession = session;
-  session.webRequest.onBeforeRequest({ urls: ['https://*.2gis.com/*', 'https://2gis.com/*'] }, (details, callback) => {
-    if (!activeProxyPort || !shouldConsiderCaptureRedirect(details)) {
-      callback({});
-      return;
-    }
-    const redirectURL =
-      `http://127.0.0.1:${activeProxyPort}/__dgis_capture__?target=${encodeURIComponent(details.url)}`;
-    callback({ redirectURL });
-  });
+  session.webRequest.onBeforeRequest(
+    {
+      urls: [
+        'https://*.2gis.com/*',
+        'https://2gis.com/*',
+        'https://*.2gis.ru/*',
+        'https://2gis.ru/*',
+        'https://*.urbi.ae/*',
+        'https://urbi.ae/*',
+      ],
+    },
+    (details, callback) => {
+      if (captureMode === 'site') {
+        callback({});
+        return;
+      }
+      if (!activeProxyPort || !shouldConsiderCaptureRedirect(details)) {
+        callback({});
+        return;
+      }
+      const redirectURL =
+        `http://127.0.0.1:${activeProxyPort}/__dgis_capture__?target=${encodeURIComponent(details.url)}`;
+      callback({ redirectURL });
+    },
+  );
 }
 
 function uninstallCaptureRedirect() {
@@ -970,8 +1116,31 @@ function pathLooksLikeAld(pathname) {
   return /\/v2\/ald(?:[/?#]|$)/.test(pathname);
 }
 
+function is2gisTileHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return (
+    /^tile\d*\.maps\.2gis\.(?:com|ru)$/.test(host) ||
+    /^tiles?\d*\./.test(host) ||
+    (host.includes('tile') && isAllowed2gisHost(host))
+  );
+}
+
 function pathLooksLikeMetafilesJson(pathname) {
   return /\/metafiles\/.+\.json(?:[/?#]|$)/i.test(pathname);
+}
+
+function pathLooksLikeMetafileAsset(pathname) {
+  return /\/metafiles\/.+\.(?:bin|dat|glb|gltf|ktx2?|basis|webp|png|jpg|jpeg)(?:[/?#]|$)/i.test(pathname);
+}
+
+function pathLooksLikeModelAsset(url) {
+  const p = String(url.pathname || '').toLowerCase();
+  const host = String(url.hostname || '').toLowerCase();
+  if (!isAllowed2gisHost(host) && host !== 'disk.2gis.com') return false;
+  return (
+    /(?:^|\/)(?:models?|model_assets?|objects?|meshes)(?:\/|$)/i.test(p) ||
+    /\.(?:glb|gltf|ktx2?|basis)(?:[?#]|$)/i.test(p)
+  );
 }
 
 function pathLooksLikeTraffic(url) {
@@ -991,6 +1160,41 @@ function pathLooksLikeTerrain(url) {
   );
 }
 
+function isTileDataHost(url) {
+  const host = String(url.hostname || '').toLowerCase();
+  return isAllowed2gisHost(host) && (host.includes('tile') || host.includes('tiles') || host.includes('maps'));
+}
+
+function isMostlyPageAssetContentType(contentType) {
+  const ct = String(contentType || '').toLowerCase();
+  return (
+    ct.includes('text/html') ||
+    ct.includes('text/css') ||
+    ct.includes('javascript') ||
+    ct.includes('font/') ||
+    ct.includes('application/font') ||
+    ct.includes('application/wasm')
+  );
+}
+
+function isVectorTileLikeResponse(url, headers) {
+  const pathname = String(url.pathname || '').toLowerCase();
+  const contentType = getHeaderValue(headers, 'content-type').toLowerCase();
+  if (!isTileDataHost(url)) return false;
+  if (/\/metafiles\//i.test(pathname)) return false;
+  if (pathLooksLikeTerrain(url) || pathLooksLikeTraffic(url)) return false;
+  if (pathLooksLikeVt(pathname)) return true;
+  if (url.searchParams.has('r')) return true;
+  if (url.searchParams.has('x') && url.searchParams.has('y') && url.searchParams.has('z')) return true;
+  if (/\/tiles?(?:[/?#]|$)/i.test(pathname)) return true;
+  return (
+    contentType.includes('application/octet-stream') ||
+    contentType.includes('application/x-protobuf') ||
+    contentType.includes('application/protobuf') ||
+    contentType.includes('application/vnd.google.protobuf')
+  );
+}
+
 /**
  * XHR/fetch tile-ish traffic not matched by /vt, /v2/ald, metatile.json, DEM.
  * Excludes fonts and /metafiles assets (e.g. .glb) so MapGL keeps working.
@@ -1006,9 +1210,28 @@ function shouldCaptureAuxiliaryTileXhr(url) {
     if (/\/tiles(?:[/?#]|$)/i.test(p)) return true;
     if (/\/meta(?:[/?#]|$)/i.test(p)) return true;
   }
-  if (host.includes('tile') && host.endsWith('.2gis.com')) return true;
-  if (host.includes('tiles') && host.endsWith('.2gis.com')) return true;
+  if (isTileDataHost(url)) return true;
   if (/\/tiles(?:[/?#]|$)/i.test(p)) return true;
+  return false;
+}
+
+function pathLooksLikeStyleOrMetadata(url) {
+  const p = String(url.pathname || '').toLowerCase();
+  const host = String(url.hostname || '').toLowerCase();
+  if (!isAllowed2gisHost(host)) return false;
+  if (/\/styles?(?:[/?#]|$)/i.test(p)) return true;
+  if (/\/styles?\/.+\.json(?:[/?#]|$)/i.test(p)) return true;
+  if (/\/mapgl\/styles?(?:[/?#]|$)/i.test(p)) return true;
+  if (/\/assets\/(?:icons|models)\/.+\.(?:json|glb|gltf)(?:[/?#]|$)/i.test(p)) return true;
+  return false;
+}
+
+function pathLooksLikeSiteTileData(url) {
+  const p = String(url.pathname || '').toLowerCase();
+  const host = String(url.hostname || '').toLowerCase();
+  if (is2gisTileHost(host)) return true;
+  if (/\/(?:tiles?|tile|vector|vectors|objects?|features?|layers?)(?:[/?#]|$)/i.test(p)) return true;
+  if (/\/(?:3d|models?|objects?|instances?)(?:[/?#]|$)/i.test(p)) return true;
   return false;
 }
 
@@ -1019,9 +1242,214 @@ function shouldCapture(url) {
     pathLooksLikeVt(pathname) ||
     pathLooksLikeAld(pathname) ||
     isMetatileJsonPath(pathname) ||
+    pathLooksLikeMetafileAsset(pathname) ||
     pathLooksLikeTraffic(url) ||
+    pathLooksLikeModelAsset(url) ||
+    pathLooksLikeSiteTileData(url) ||
+    pathLooksLikeStyleOrMetadata(url) ||
     (CAPTURE_FULL_2GIS && pathLooksLikeMetafilesJson(pathname))
   );
+}
+
+function normalizeHeaderValue(value) {
+  if (Array.isArray(value)) return value.join(', ');
+  if (value == null) return '';
+  return String(value);
+}
+
+function getHeaderValue(headers, name) {
+  const target = String(name).toLowerCase();
+  for (const [key, value] of Object.entries(headers || {})) {
+    if (String(key).toLowerCase() === target) return normalizeHeaderValue(value);
+  }
+  return '';
+}
+
+function encodeVtVarint(value) {
+  const bytes = [];
+  let next = Number(value) >>> 0;
+  while (next > 127) {
+    bytes.push((next & 0x7f) | 0x80);
+    next >>>= 7;
+  }
+  bytes.push(next);
+  return Buffer.from(bytes);
+}
+
+function encodeVtVarintField(fieldNumber, value) {
+  return Buffer.concat([encodeVtVarint((fieldNumber << 3) | 0), encodeVtVarint(value)]);
+}
+
+function encodeVtBytesField(fieldNumber, body) {
+  return Buffer.concat([encodeVtVarint((fieldNumber << 3) | 2), encodeVtVarint(body.length), body]);
+}
+
+function encodeVtRParam(x, y, z) {
+  const tile = Buffer.concat([
+    encodeVtVarintField(1, x),
+    encodeVtVarintField(2, y),
+    encodeVtVarintField(3, z),
+  ]);
+  return encodeVtBytesField(1, tile).toString('base64');
+}
+
+function collectCoverageTiles(coverage, radius = 3) {
+  const byZoom = coverage && coverage.tiles_covering_region;
+  if (!byZoom || typeof byZoom !== 'object') return [];
+  const zooms = Object.keys(byZoom)
+    .map((value) => Number(value))
+    .filter((value) => Number.isFinite(value))
+    .sort((a, b) => b - a);
+  const z = zooms[0];
+  if (!Number.isFinite(z)) return [];
+  const rows = byZoom[String(z)] || {};
+  const tiles = [];
+  for (const [xText, ranges] of Object.entries(rows)) {
+    const x = Number(xText);
+    if (!Number.isFinite(x) || !Array.isArray(ranges)) continue;
+    for (let index = 0; index < ranges.length; index += 2) {
+      const start = Number(ranges[index]);
+      const end = Number(ranges[index + 1] == null ? ranges[index] : ranges[index + 1]);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+      for (let y = start; y <= end; y += 1) tiles.push({ x, y, z });
+    }
+  }
+  if (!tiles.length) return [];
+  const centerX = Math.round((Math.min(...tiles.map((tile) => tile.x)) + Math.max(...tiles.map((tile) => tile.x))) / 2);
+  const centerY = Math.round((Math.min(...tiles.map((tile) => tile.y)) + Math.max(...tiles.map((tile) => tile.y))) / 2);
+  return tiles.filter((tile) => Math.abs(tile.x - centerX) <= radius && Math.abs(tile.y - centerY) <= radius);
+}
+
+function collectBackfillVtTilesFromCaptures() {
+  const seen = new Set();
+  const tiles = [];
+  for (const capture of captureStore) {
+    if (capture.kind !== 'metatile') continue;
+    try {
+      const raw = Buffer.from(capture.data || '', 'base64');
+      const body = decodePossiblyGzip(raw, capture.contentType || '');
+      const metatile = JSON.parse(body.toString('utf8'));
+      for (const tile of collectCoverageTiles(metatile.tileCoverage, 3)) {
+        const key = `${tile.z}/${tile.x}/${tile.y}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        tiles.push(tile);
+      }
+    } catch (_) {
+      /* malformed or empty metatile */
+    }
+  }
+  return tiles.slice(0, 120);
+}
+
+function decodePossiblyGzip(buffer, contentType) {
+  if (buffer.length >= 2 && buffer[0] === 0x1f && buffer[1] === 0x8b) {
+    return require('zlib').gunzipSync(buffer);
+  }
+  if (String(contentType || '').toLowerCase().includes('gzip')) {
+    try {
+      return require('zlib').gunzipSync(buffer);
+    } catch (_) {
+      return buffer;
+    }
+  }
+  return buffer;
+}
+
+function requestBuffer(url, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const req = https.request(
+      {
+        hostname: target.hostname,
+        path: `${target.pathname}${target.search}`,
+        method: 'GET',
+        headers,
+        rejectUnauthorized: !isAllowed2gisHost(target.hostname),
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => resolve({ statusCode: res.statusCode || 0, headers: res.headers, body: Buffer.concat(chunks) }));
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+async function backfillSiteVectorTiles() {
+  if (captureMode !== 'site') return { attempted: 0, added: 0 };
+  const apiKey = getSavedApiKey() || '43b3c397-b615-4601-aea8-38ea025e3d37';
+  if (!apiKey) return { attempted: 0, added: 0 };
+  const existingR = new Set(
+    captureStore
+      .filter((capture) => capture.kind === 'vt')
+      .map((capture) => {
+        try {
+          return new URL(capture.url).searchParams.get('r') || '';
+        } catch (_) {
+          return '';
+        }
+      })
+      .filter(Boolean),
+  );
+  const candidates = collectBackfillVtTilesFromCaptures();
+  let attempted = 0;
+  let added = 0;
+  const sessionId = `${Date.now().toString(36)}-${Math.random().toString(16).slice(2)}`;
+  for (const tile of candidates) {
+    const r = encodeVtRParam(tile.x, tile.y, tile.z);
+    if (existingR.has(r)) continue;
+    attempted += 1;
+    const subdomain = Math.abs(tile.x + tile.y + tile.z) % 3;
+    const url = new URL(`https://tile${subdomain}-sdk.maps.2gis.com/vt`);
+    url.searchParams.set('r', r);
+    url.searchParams.set('ts', 'vector_a');
+    url.searchParams.set('key', apiKey);
+    url.searchParams.set('appId', 'empty');
+    url.searchParams.set('lang', 'ru');
+    url.searchParams.set('s', sessionId);
+    url.searchParams.set('dt', 'static,immersive_roads');
+    try {
+      const response = await requestBuffer(url.toString(), {
+        accept: '*/*',
+        referer: 'https://2gis.ru/',
+        'user-agent': '2GIS Capture',
+      });
+      if (response.statusCode >= 200 && response.statusCode < 300 && response.body.length) {
+        storeCapturedBuffer(url, 'GET', response.statusCode, response.headers, response.body);
+        existingR.add(r);
+        added += 1;
+      }
+    } catch (err) {
+      console.warn('VT backfill failed:', err && err.message ? err.message : err);
+    }
+  }
+  if (attempted || added) console.log(`VT backfill: attempted=${attempted}, added=${added}`);
+  return { attempted, added };
+}
+
+function storeCapturedBuffer(url, method, statusCode, headers, rawBuf) {
+  const capture = {
+    id: captureIdCounter++,
+    kind: getCaptureKind(url, headers),
+    status: statusCode,
+    byteLength: rawBuf.length,
+    contentType: getHeaderValue(headers, 'content-type') || 'application/octet-stream',
+    url: url.toString(),
+    tileSet: url.searchParams.get('ts') || '',
+    timestamp: new Date().toISOString(),
+    data: rawBuf.toString('base64'),
+  };
+
+  persistRawCaptureArtifact(url, method, { statusCode, headers }, rawBuf, capture);
+
+  captureStore.push(capture);
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('capture-added', capture);
+  }
 }
 
 function captureResponse(url, method, response) {
@@ -1035,55 +1463,161 @@ function captureResponse(url, method, response) {
 
   response.on('end', () => {
     const rawBuf = Buffer.concat(chunks);
-    const capture = {
-      id: captureIdCounter++,
-      kind: getCaptureKind(url),
-      status: response.statusCode,
-      byteLength: totalBytes,
-      contentType: response.headers['content-type'] || 'application/octet-stream',
-      url: url.toString(),
-      tileSet: url.searchParams.get('ts') || '',
-      timestamp: new Date().toISOString(),
-      data: rawBuf.toString('base64'),
-    };
-
-    persistRawCaptureArtifact(url, method, response, rawBuf, capture);
-
-    captureStore.push(capture);
-
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('capture-added', capture);
-    }
+    storeCapturedBuffer(url, method, response.statusCode, response.headers, rawBuf);
   });
 }
 
-function getCaptureKind(url) {
+function getCaptureKind(url, headers = {}) {
   const pathname = url.pathname;
   if (pathLooksLikeTraffic(url)) {
     if (/\/meta(?:[/?#]|$)/i.test(pathname)) return 'traffic_meta';
     return 'traffic_tile';
   }
   if (pathLooksLikeTerrain(url)) return 'dem';
+  if (isVectorTileLikeResponse(url, headers)) return 'vt';
   if (pathLooksLikeVt(pathname)) return 'vt';
   if (pathLooksLikeAld(pathname)) return 'ald';
   if (isMetatileJsonPath(pathname)) return 'metatile';
+  if (pathLooksLikeStyleOrMetadata(url)) return 'site_metadata';
   if (pathLooksLikeMetafilesJson(pathname)) return 'metafile_json';
   if (shouldCaptureAuxiliaryTileXhr(url)) return 'tile_xhr';
   return 'unknown';
 }
 
-ipcMain.handle('get-captures', () => captureStore);
+function shouldCaptureSiteResponse(url, response = {}, resourceType = '') {
+  if (!isAllowed2gisHost(url.hostname)) return false;
+  const headers = response.headers || {};
+  const contentType = getHeaderValue(headers, 'content-type') || response.mimeType || '';
+  if (shouldCapture(url) || shouldCaptureAuxiliaryTileXhr(url) || isVectorTileLikeResponse(url, headers)) {
+    return true;
+  }
+  const rt = String(resourceType || '').toLowerCase();
+  if (rt === 'document' || rt === 'script' || rt === 'stylesheet' || rt === 'font') return false;
+  if (isMostlyPageAssetContentType(contentType)) return false;
+  return true;
+}
 
-ipcMain.handle('clear-captures', () => {
+function uninstallSiteDebuggerCapture() {
+  const wc = siteDebuggerWebContents;
+  siteDebuggerWebContents = null;
+  siteDebuggerRequests.clear();
+  if (!wc || wc.isDestroyed()) return;
+  try {
+    if (wc.debugger.isAttached()) {
+      wc.debugger.detach();
+    }
+  } catch (_) {
+    /* ignore debugger detach races */
+  }
+}
+
+function installSiteDebuggerCapture(wc) {
+  if (!wc || wc.isDestroyed() || siteDebuggerWebContents === wc) return;
+  uninstallSiteDebuggerCapture();
+  siteDebuggerWebContents = wc;
+
+  try {
+    if (!wc.debugger.isAttached()) {
+      wc.debugger.attach('1.3');
+    }
+    wc.debugger.sendCommand('Network.enable', {
+      maxResourceBufferSize: 100 * 1024 * 1024,
+      maxTotalBufferSize: 300 * 1024 * 1024,
+    });
+  } catch (err) {
+    console.error('Site debugger capture attach failed:', err && err.message ? err.message : err);
+    siteDebuggerWebContents = null;
+    return;
+  }
+
+  wc.debugger.on('detach', (_event, reason) => {
+    if (siteDebuggerWebContents === wc) {
+      siteDebuggerWebContents = null;
+      siteDebuggerRequests.clear();
+      console.warn('Site debugger capture detached:', reason);
+    }
+  });
+
+  wc.debugger.on('message', (_event, method, params) => {
+    if (!params || siteDebuggerWebContents !== wc) return;
+
+    if (method === 'Network.requestWillBeSent') {
+      const request = params.request || {};
+      siteDebuggerRequests.set(params.requestId, {
+        url: request.url,
+        method: request.method || 'GET',
+      });
+      return;
+    }
+
+    if (method === 'Network.responseReceived') {
+      const current = siteDebuggerRequests.get(params.requestId) || {};
+      const response = params.response || {};
+      let parsed;
+      try {
+        parsed = new URL(response.url || current.url || '');
+      } catch (_) {
+        siteDebuggerRequests.delete(params.requestId);
+        return;
+      }
+      if (!shouldCaptureSiteResponse(parsed, response, params.type)) {
+        siteDebuggerRequests.delete(params.requestId);
+        return;
+      }
+      siteDebuggerRequests.set(params.requestId, {
+        ...current,
+        url: parsed.toString(),
+        status: response.status,
+        headers: response.headers || {},
+      });
+      return;
+    }
+
+    if (method === 'Network.loadingFinished') {
+      const meta = siteDebuggerRequests.get(params.requestId);
+      siteDebuggerRequests.delete(params.requestId);
+      if (!meta || !meta.url) return;
+
+      wc.debugger
+        .sendCommand('Network.getResponseBody', { requestId: params.requestId })
+        .then((bodyResult) => {
+          if (siteDebuggerWebContents !== wc) return;
+          const rawBuf = bodyResult.base64Encoded
+            ? Buffer.from(bodyResult.body || '', 'base64')
+            : Buffer.from(bodyResult.body || '', 'utf8');
+          if (!rawBuf.length) return;
+          storeCapturedBuffer(
+            new URL(meta.url),
+            meta.method || 'GET',
+            meta.status || 0,
+            meta.headers || {},
+            rawBuf,
+          );
+        })
+        .catch(() => {
+          /* Some cached/streaming responses are not exposed by CDP. */
+        });
+    }
+
+    if (method === 'Network.loadingFailed') {
+      siteDebuggerRequests.delete(params.requestId);
+    }
+  });
+
+  console.log('Site debugger capture enabled');
+}
+
+function clearCaptureStore() {
   captureStore = [];
   captureIdCounter = 1;
   resetRawTileDumpSessionDir();
   return { ok: true };
-});
+}
 
-ipcMain.handle('save-captures', async (event) => {
+async function saveCapturesFromWindow(win) {
+  const owner = win && !win.isDestroyed() ? win : mainWindow;
   try {
-    const result = await dialog.showSaveDialog(mainWindow, {
+    const result = await dialog.showSaveDialog(owner || undefined, {
       title: 'Save Captures',
       defaultPath: `mapgl-captures-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
       filters: [{ name: 'JSON Files', extensions: ['json'] }],
@@ -1093,28 +1627,44 @@ ipcMain.handle('save-captures', async (event) => {
       return { ok: false, canceled: true };
     }
 
+    const backfill = await backfillSiteVectorTiles();
+
     const payload = {
       schema: 'mapgl-captures.v1',
       exportedAt: new Date().toISOString(),
+      sourceMode: captureMode,
+      backfill,
       captures: captureStore,
     };
 
     fs.writeFileSync(result.filePath, JSON.stringify(payload, null, 2));
 
+    if (captureMode === 'site') {
+      return {
+        ok: true,
+        file: result.filePath,
+        decoded: false,
+        skippedDecode: true,
+        backfill,
+      };
+    }
+
     let decodedDir = null;
     let rofl = false;
     try {
-      const out = await runDecodePipelineAsync(result.filePath, event.sender);
+      const out = await runDecodePipelineAsync(result.filePath, owner ? owner.webContents : null);
       decodedDir = out.decodedDir;
       rofl = out.rofl;
     } catch (decodeError) {
       console.error('Decode pipeline failed:', decodeError);
-      emitDecodeProgress(event.sender, {
-        status: 'error',
-        stage: 'error',
-        label: decodeError.message || String(decodeError),
-        percent: 100,
-      });
+      if (owner && !owner.isDestroyed()) {
+        emitDecodeProgress(owner.webContents, {
+          status: 'error',
+          stage: 'error',
+          label: decodeError.message || String(decodeError),
+          percent: 100,
+        });
+      }
       return {
         ok: true,
         file: result.filePath,
@@ -1134,6 +1684,16 @@ ipcMain.handle('save-captures', async (event) => {
     console.error('Error saving captures:', error);
     return { ok: false, error: error.message };
   }
+}
+
+ipcMain.handle('get-captures', () => captureStore);
+
+ipcMain.handle('clear-captures', () => {
+  return clearCaptureStore();
+});
+
+ipcMain.handle('save-captures', async (event) => {
+  return saveCapturesFromWindow(BrowserWindow.fromWebContents(event.sender) || mainWindow);
 });
 
 ipcMain.handle('get-decoded-captures', () => {
@@ -1187,6 +1747,29 @@ ipcMain.handle('get-stats', () => {
 
 ipcMain.handle('get-version', () => app.getVersion());
 
+ipcMain.handle('set-capture-mode', async (event, payload) => {
+  const requestedMode = payload && payload.mode === 'site' ? 'site' : 'local';
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win !== mainWindow || win.isDestroyed()) return { ok: false, error: 'no window' };
+  captureMode = requestedMode;
+  loadCurrentCaptureMode();
+  return { ok: true, mode: captureMode };
+});
+
+ipcMain.handle('navigate-mapgl-capture', async (event, payload) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win !== mainWindow || win.isDestroyed()) return { ok: false, error: 'no window' };
+  const page = payload && payload.page === 'viewer' ? 'viewer' : 'capture';
+  uninstallSiteDebuggerCapture();
+  if (page === 'viewer') {
+    win.loadURL(localViewerUrl());
+    return { ok: true, page: 'viewer' };
+  }
+  captureMode = 'local';
+  win.loadURL(localCaptureUrl());
+  return { ok: true, page: 'capture' };
+});
+
 ipcMain.on('dgis-get-mapgl-proxy-url', (event) => {
   event.returnValue =
     typeof activeProxyPort === 'number' && activeProxyPort > 0
@@ -1201,6 +1784,8 @@ ipcMain.handle('get-runtime-info', () => ({
   mapglRoot: mapglCaptureRoot(),
   customChrome: USE_CUSTOM_CHROME,
   platform: process.platform,
+  captureMode,
+  original2gisUrl: defaultOriginal2gisUrl(),
   mapglProxyUrl:
     typeof activeProxyPort === 'number' && activeProxyPort > 0
       ? `http://127.0.0.1:${activeProxyPort}`

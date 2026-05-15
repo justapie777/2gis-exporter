@@ -11,6 +11,7 @@
     "serve-mapgl": "npx --yes serve -l tcp://127.0.0.1:8765 --no-port-switching tools/mapgl-capture",
     "inspect-dumps": "node tools/inspect-dumps.js",
     "build": "electron-builder --win portable",
+    "build:mac": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --mac",
     "rebuild": "node scripts/rebuild-dist.js",
     "clean:dist": "node scripts/rebuild-dist.js --clean-only",
     "build:installer": "electron-builder --win nsis",
@@ -69,6 +70,11 @@
         }
       ],
       "requestedExecutionLevel": "asInvoker"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": ["dmg", "zip"],
+      "hardenedRuntime": false
     },
     "portable": {
       "artifactName": "2GIS-Capture.exe"

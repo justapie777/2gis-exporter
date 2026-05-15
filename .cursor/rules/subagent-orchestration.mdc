@@ -3,31 +3,54 @@ description: Enforce strict subagent orchestration with role routing and go/no-g
 alwaysApply: true
 ---
 
-# Subagent Orchestration
+# Subagent Orchestration (2GIS Capture)
 
-Use this routing for non-trivial tasks:
-- `architect` -> define objective, plan, patch scope, and risks.
-- `research` -> only when facts are unclear or external/format behavior must be validated.
-- `coder` -> implement only inside approved patch scope.
-- `reviewer` -> always review before merge/sign-off.
-- `verifier` -> run final scope/correctness/risk check when changes are significant.
+This repo splits parallel work by **domain** (not arbitrary tracks). Read **root `AGENTS.md`**, **`docs/MULTI_AGENT.md`**, and **`docs/AGENT_TRACKS.md`** before spawning Task subagents.
+
+## Domain routing (before picking `coder`)
+
+| Domain | Typical `coder` scope | Do not touch without coordination |
+|--------|----------------------|-----------------------------------|
+| **UI & presentation** | `index.html`, `viewer.html`, `preload.js`, Electron chrome in `main.js`, Blender panels | proxy, `decode-*.js`, `runDecodePipeline`, heavy `import_*` |
+| **data pipeline** | proxy, `captureStore`, `runDecodePipeline`, `decode-*.js`, extractors, Blender geometry | visual theme/layout unless required |
+
+Merge order if both touched **`electron/main.js`**: **data pipeline first**, then **UI**. Paste the **coder brief template** from `docs/AGENT_TRACKS.md` for the chosen domain into every `coder` Task prompt.
+
+## Task `subagent_type` — только кастомные агенты
+
+Разрешены **только** пять значений, для которых есть промпт в `.cursor/agents/*.md`:
+
+- **`architect`** — objective, plan, Patch Scope (`Can change` / `Must not change`), risks, options.
+- **`research`** — 2GIS / MapGL / protobuf / tile behavior; **no** production patches.
+- **`coder`** — minimal patch **only** inside approved scope and **one domain** per Task unless user ordered sequential domains.
+- **`reviewer`** — review before merge / sign-off; APPROVED or CHANGES REQUIRED.
+- **`verifier`** — strict scope + anti-chaos check for large or risky changes (`main.js`, decoders, `decoded/` contract).
+
+**Запрещено** в Task поднимать встроенные типы без нашего промпта в этом репо (`explore`, `shell`, `generalPurpose`, `ci-investigator`, и т.д.). Обход кода, терминал, CI — ведущий агент в чате или материал в handoff для перечисленных ролей.
+
+Response headers and single active role: **`docs/AGENT_RESPONSE_FORMAT.md`**.
 
 ## Go/No-Go Gates
 
-- **No-Go for coding** until scope is explicit (`Can change` / `Must not change`).
-- **No-Go for merge/sign-off** without reviewer verdict.
-- **No-Go for scope expansion** unless architect explicitly approves.
+- **No-Go for `coder`** until scope lists explicit **Can change** / **Must not change** and **domain**.
+- **No-Go for merge/sign-off** without **`reviewer`** verdict on non-trivial diffs.
+- **No-Go for scope expansion** unless **`architect`** (or user) explicitly approves.
 - **No-Go for unrelated edits** at any stage.
+- **No-Go for two `coder` Tasks** on the same files at the same time; serialize or split by domain.
 
 ## Required Handoff Fields
 
-Every handoff between agents must include:
-- Objective
-- In-scope files
-- Out-of-scope files
-- Acceptance checks
-- Output format required from the next role
+Every handoff between Task runs must include:
 
-## Default Chain
+- Objective and **domain** (UI & presentation | data pipeline).
+- In-scope files / Out-of-scope files (or explicit “see Patch Scope”).
+- Acceptance checks (what to run or verify).
+- Required output shape for the next role (see **`docs/AGENT_RESPONSE_FORMAT.md`**).
 
-`architect -> research (optional) -> coder -> reviewer -> verifier (optional)`
+## Default pipeline
+
+`architect` → `research` (optional) → `coder` → `reviewer` → `verifier` (optional)
+
+## Parallel pipeline (only when safe)
+
+Two **`coder`** Tasks in parallel **only** with non-overlapping file lists and different domain briefs from **`docs/AGENT_TRACKS.md`**. Never parallel-edit the same region of **`electron/main.js`**.

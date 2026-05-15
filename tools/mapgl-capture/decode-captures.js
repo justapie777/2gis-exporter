@@ -384,7 +384,28 @@ function decodeVtCapture(capture, outDir) {
     }
   }
   if (!topFields) {
-    throw lastError || new Error(`VT capture ${capture.id} could not be decoded`);
+    const rawFile = `capture-${capture.id}.vt-unsupported.bin`;
+    fs.writeFileSync(path.join(outDir, rawFile), rawBody);
+    return {
+      id: capture.id,
+      kind: "vt",
+      status: capture.status,
+      byteLength: rawBody.length,
+      decodedByteLength: 0,
+      contentEncoding: "unsupported",
+      unsupported: true,
+      error: lastError ? lastError.message : `VT capture ${capture.id} could not be decoded`,
+      url: sanitizeUrl(capture.url),
+      urlParts: parseTileUrl(capture.url),
+      rawFile,
+      envelope: {
+        topFields: [],
+        tile: {
+          layerCount: 0,
+        },
+      },
+      layers: [],
+    };
   }
   const tileMessage = topFields.find((field) => field.fieldNumber === 1 && field.bytes);
   if (!tileMessage) {

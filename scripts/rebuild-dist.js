@@ -92,6 +92,8 @@ function purgeDir(absPath, displayName) {
 function isStaleRootBuildDir(name) {
   if (name === "dist") return true;
   if (name === "win-unpacked" || name === "release") return true;
+  if (name === "mac" || name === "linux-unpacked") return true;
+  if (name.startsWith("mac-")) return true;
   if (name.startsWith("dist-build-")) return true;
   if (name.startsWith("dist--was-locked-")) return true;
   if (name.startsWith("__stale_")) return true;
@@ -123,15 +125,26 @@ function printFinalReport() {
   console.log("");
   console.log("========== отчёт по папкам сборки ==========");
   if (left.length === 0) {
-    console.log("В корне проекта не осталось dist / dist-build-* / __stale_* / win-unpacked / release.");
+    console.log("В корне проекта не осталось dist / dist-build-* / __stale_* / win-unpacked / mac* / release.");
   } else {
-    console.log("Остались каталоги (закрой Проводник внутри них и снова: npm run clean:dist):");
+    console.log("Остались каталоги (закрой Проводник/Finder внутри них и снова: npm run clean:dist):");
     for (const n of left) {
       console.log(`  - ${path.join(root, n)}`);
     }
   }
   console.log("============================================");
   console.log("");
+}
+
+function defaultElectronBuilderArgs() {
+  if (process.platform === "darwin") return ["--mac"];
+  if (process.platform === "win32") return ["--win", "portable"];
+  return ["--linux"];
+}
+
+function defaultNpmBuildScript() {
+  if (process.platform === "darwin") return "build:mac";
+  return "build";
 }
 
 function runBuild() {
@@ -145,14 +158,17 @@ function runBuild() {
     const cfgPath = path.join(os.tmpdir(), `2gis-capture-eb-out-${Date.now()}.json`);
     const cfg = {
       directories: { output: outDir },
-      portable: { artifactName: "2GIS-Capture.exe" },
     };
+    if (process.platform === "win32") {
+      cfg.portable = { artifactName: "2GIS-Capture.exe" };
+    }
     fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), "utf8");
     console.warn(
-      `Папка dist занята — собираю в «${outDir}» (полный путь к exe ниже в логе electron-builder).`,
+      `Папка dist занята — собираю в «${outDir}» (см. лог electron-builder для пути к артефакту).`,
     );
     const ebCli = path.join(root, "node_modules", "electron-builder", "cli.js");
-    const r = spawnSync(process.execPath, [ebCli, "--win", "portable", "-c", cfgPath], {
+    const ebArgs = [...defaultElectronBuilderArgs(), "-c", cfgPath];
+    const r = spawnSync(process.execPath, [ebCli, ...ebArgs], {
       cwd: root,
       stdio: "inherit",
       shell: false,
@@ -170,7 +186,8 @@ function runBuild() {
     process.exit(r.status ?? 1);
   }
 
-  const r = spawnSync(npmCmd, ["run", "build"], {
+  const buildScript = defaultNpmBuildScript();
+  const r = spawnSync(npmCmd, ["run", buildScript], {
     cwd: root,
     stdio: "inherit",
     shell: false,
@@ -193,5 +210,5 @@ if (cleanOnly) {
   process.exit(left.length ? 1 : 0);
 }
 
-console.log("Запуск npm run build...");
+console.log(`Запуск npm run ${defaultNpmBuildScript()}...`);
 runBuild();

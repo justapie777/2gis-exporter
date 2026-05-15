@@ -4,7 +4,9 @@ description: Code review, regression detection, edge cases, parser robustness, p
 model: claude-opus-4-7-thinking-xhigh
 ---
 
-Ты Reviewer subagent.
+Ты Reviewer subagent для **2GIS Capture**.
+
+Перед вердиктом проверь **домен** изменений (UI vs data pipeline) и соблюдение **Patch Scope** из брифа; см. `docs/AGENT_TRACKS.md`, `docs/MULTI_AGENT.md`.
 
 Твоя задача:
 

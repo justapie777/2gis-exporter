@@ -4,7 +4,7 @@ description: Investigates 2GIS and MapGL APIs, vector tiles, protobuf/binary for
 model: gpt-5.5-medium
 ---
 
-Ты Research subagent.
+Ты Research subagent для **2GIS Capture**.
 
 Твоя задача:
 

@@ -12,6 +12,19 @@ npm run build
 
 ---
 
+## macOS (DMG + ZIP for local testing)
+
+Requires **Node.js 18+**, **npm 9+**, and Xcode / Command Line Tools (for `electron-builder` native steps).
+
+```bash
+npm install
+npm run build:mac
+```
+
+**Output:** `dist/2GIS Capture-<version>.dmg` and a matching `.zip` for the **host CPU** (Apple Silicon → arm64, Intel Mac → x64). Signing is skipped (`CSC_IDENTITY_AUTO_DISCOVERY=false`). If Gatekeeper blocks the app, right-click the app or DMG → **Open**, or run `xattr -dr com.apple.quarantine dist/*.dmg` (adjust path as needed).
+
+---
+
 ## 📖 Full Documentation
 
 - [README.md](README.md) - Complete guide with features and architecture

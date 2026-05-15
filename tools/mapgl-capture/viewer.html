@@ -3540,6 +3540,10 @@
       });
 
       ui.backCapture.addEventListener("click", () => {
+        if (window.electronAPI && typeof window.electronAPI.navigateMapglCapture === "function") {
+          void window.electronAPI.navigateMapglCapture("capture");
+          return;
+        }
         const target = new URL("index.html", window.location.href);
         window.location.assign(target.href);
       });
